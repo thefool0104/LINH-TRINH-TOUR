@@ -1,0 +1,2207 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Hà Nội – Bắc Kinh – Hà Nội</title>
+  <style>
+    :root {
+      --primary: #B91C1C;
+      --primary-dark: #7F1D1D;
+      --primary-soft: #FEF2F2;
+      --accent: #D97706;
+      --banner: linear-gradient(135deg, #7F1D1D 0%, #B91C1C 55%, #D97706 100%);
+      --bg: #F3F4F6;
+      --surface: #FFFFFF;
+      --surface-2: #F9FAFB;
+      --text: #111827;
+      --text-muted: #4B5563;
+      --border: #E5E7EB;
+      --shadow: 0 2px 10px rgba(17, 24, 39, 0.06);
+      --font-scale: 1;
+    }
+    body.dark-mode {
+      --bg: #0F172A;
+      --surface: #1E293B;
+      --surface-2: #0F172A;
+      --text: #F1F5F9;
+      --text-muted: #94A3B8;
+      --border: #334155;
+      --primary-soft: rgba(255,255,255,0.08);
+      --shadow: 0 2px 10px rgba(0,0,0,0.35);
+    }
+    body.large-font { --font-scale: 1.18; }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: calc(15px * var(--font-scale));
+      line-height: 1.5;
+      padding-bottom: 84px;
+    }
+    button, input, textarea { font-family: inherit; }
+
+    /* Zalo Tip */
+    .zalo-tip {
+      background: #111827;
+      color: #F9FAFB;
+      font-size: 12px;
+      text-align: center;
+      padding: 6px 12px;
+    }
+
+    /* Banner Header */
+    .hero-banner {
+      background: var(--banner);
+      color: #FFFFFF;
+      padding: 20px 16px 18px;
+      position: relative;
+      overflow: hidden;
+    }
+    .hero-banner::after {
+      content: "";
+      position: absolute;
+      right: -40px;
+      top: -40px;
+      width: 180px;
+      height: 180px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.08);
+      pointer-events: none;
+    }
+    .hero-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      position: relative;
+      z-index: 1;
+    }
+    .brand-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+    .brand-pill {
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(255,255,255,0.18);
+      padding: 4px 10px;
+      border-radius: 999px;
+      letter-spacing: 0.2px;
+    }
+    .offline-pill {
+      font-size: 12px;
+      background: rgba(16, 185, 129, 0.22);
+      border: 1px solid rgba(255,255,255,0.3);
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+    .hero-title {
+      margin: 4px 0 6px;
+      font-size: calc(22px * var(--font-scale));
+      line-height: 1.25;
+      font-weight: 800;
+    }
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      font-size: calc(13px * var(--font-scale));
+      opacity: 0.95;
+    }
+    .countdown-pill {
+      display: inline-block;
+      margin-top: 10px;
+      background: rgba(0,0,0,0.25);
+      padding: 5px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    /* Sticky Toolbar + Day Tabs */
+    .sticky-nav {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+    }
+    .sticky-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 8px 12px;
+    }
+    .utility-bar {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+    .search-box {
+      flex: 1;
+      min-width: 160px;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 14px;
+    }
+    .util-btn {
+      min-height: 38px;
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .util-btn.active {
+      background: var(--primary-soft);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+    .day-tabs {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scrollbar-width: none;
+    }
+    .day-tabs::-webkit-scrollbar { display: none; }
+    .day-tab {
+      min-height: 40px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-muted);
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .day-tab.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #FFFFFF;
+    }
+
+    /* Main Container */
+    .main-wrap {
+      max-width: 1080px;
+      margin: 14px auto 0;
+      padding: 0 12px;
+    }
+
+    /* Desktop 2-column layout */
+    @media (min-width: 860px) {
+      .desktop-grid {
+        display: grid;
+        grid-template-columns: 280px 1fr;
+        gap: 20px;
+        align-items: start;
+      }
+      .desktop-sidebar {
+        position: sticky;
+        top: 112px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 14px;
+        box-shadow: var(--shadow);
+      }
+      .sidebar-title {
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: var(--text-muted);
+        margin: 0 0 10px;
+        font-weight: 700;
+      }
+      .side-nav-btn {
+        display: block;
+        width: 100%;
+        text-align: left;
+        padding: 10px 12px;
+        margin-bottom: 6px;
+        border-radius: 10px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text);
+        cursor: pointer;
+        font-size: 14px;
+      }
+      .side-nav-btn:hover { background: var(--surface-2); }
+      .side-nav-btn.active {
+        background: var(--primary-soft);
+        border-color: var(--primary);
+        color: var(--primary);
+        font-weight: 700;
+      }
+      .side-nav-sub {
+        display: block;
+        font-size: 12px;
+        color: var(--text-muted);
+        font-weight: 400;
+        margin-top: 2px;
+      }
+      .day-tabs-mobile-only { display: none; }
+    }
+    @media (max-width: 859px) {
+      .desktop-sidebar { display: none; }
+    }
+
+    /* Day Panel (mặc định hiện đủ khi bị chặn JS như iPhone QuickLook) */
+    .sticky-nav {
+      display: none;
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+    }
+    body.js-ready .sticky-nav { display: block; }
+    .day-panel { display: block; margin-bottom: 24px; }
+    body.js-ready:not(.show-all) .day-panel { display: none; margin-bottom: 0; }
+    body.js-ready:not(.show-all) .day-panel.active { display: block; }
+
+    .day-header-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      box-shadow: var(--shadow);
+      margin-bottom: 14px;
+    }
+    .day-header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .day-code-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .day-code {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: var(--primary);
+      background: var(--primary-soft);
+      padding: 3px 9px;
+      border-radius: 6px;
+    }
+    .today-badge {
+      font-size: 12px;
+      font-weight: 700;
+      color: #065F46;
+      background: #D1FAE5;
+      padding: 3px 9px;
+      border-radius: 6px;
+    }
+    .day-title {
+      margin: 6px 0 2px;
+      font-size: calc(18px * var(--font-scale));
+      font-weight: 800;
+    }
+    .day-subtitle {
+      font-size: calc(13px * var(--font-scale));
+      color: var(--text-muted);
+    }
+    .btn-copy-day {
+      min-height: 38px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .intensity-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border);
+    }
+    .int-pill {
+      font-size: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 4px 9px;
+      border-radius: 6px;
+    }
+    .day-alert-banner {
+      margin-top: 10px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: #FEF3C7;
+      color: #92400E;
+      border: 1px solid #F59E0B;
+      font-size: calc(13px * var(--font-scale));
+    }
+
+    /* Linear Timeline */
+    .timeline-wrap {
+      position: relative;
+      padding-left: 2px;
+    }
+    .timeline-row {
+      display: grid;
+      grid-template-columns: 52px 18px 1fr;
+      gap: 6px;
+      margin-bottom: 12px;
+      align-items: stretch;
+    }
+    .timeline-row.hidden-by-search { display: none; }
+    .day-panel.hidden-by-search { display: none !important; }
+    .timeline-wrap.no-times .timeline-row { grid-template-columns: 18px 1fr; }
+    .timeline-wrap.no-times .tl-time { display: none; }
+    .search-empty-msg {
+      display: none;
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      text-align: center;
+      color: var(--text-muted);
+      margin-bottom: 14px;
+    }
+    .tl-time {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
+      padding-top: 12px;
+      text-align: right;
+    }
+    .tl-axis {
+      position: relative;
+      display: flex;
+      justify-content: center;
+    }
+    .tl-axis::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: -14px;
+      width: 2px;
+      background: var(--border);
+    }
+    .timeline-row:last-child .tl-axis::before { bottom: 16px; }
+    .tl-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--primary);
+      border: 2px solid var(--surface);
+      margin-top: 14px;
+      position: relative;
+      z-index: 1;
+    }
+    .tl-dot.card-flight { background: #2563EB; }
+    .tl-dot.card-meal { background: #D97706; }
+    .tl-dot.card-hotel { background: #059669; }
+    .tl-dot-transit {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      margin-top: 11px;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* Segment Cards */
+    .seg-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left-width: 4px;
+      border-radius: 12px;
+      padding: 12px 14px;
+      box-shadow: var(--shadow);
+    }
+    .seg-card.card-flight { border-left-color: #2563EB; }
+    .seg-card.card-sight { border-left-color: var(--primary); }
+    .seg-card.card-meal { border-left-color: #D97706; }
+    .seg-card.card-hotel { border-left-color: #059669; }
+
+    .seg-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .seg-title-wrap {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+    }
+    .seg-icon { font-size: 18px; line-height: 1.3; }
+    .seg-title {
+      font-weight: 700;
+      font-size: calc(15px * var(--font-scale));
+      line-height: 1.35;
+    }
+    .seg-local {
+      font-size: calc(13px * var(--font-scale));
+      color: var(--text-muted);
+      margin-top: 1px;
+    }
+    .btn-detail {
+      min-height: 36px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--primary);
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .seg-summary {
+      margin-top: 6px;
+      font-size: calc(14px * var(--font-scale));
+      color: var(--text-muted);
+    }
+    .seg-meta-line {
+      margin-top: 6px;
+      font-size: 12px;
+      color: #B45309;
+      font-weight: 600;
+    }
+    .seg-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+      display: inline-block;
+    }
+    .badge-danger { background: #FEE2E2; color: #991B1B; }
+    .badge-warn { background: #FEF3C7; color: #92400E; }
+    .badge-info { background: #E0F2FE; color: #075985; }
+    .badge-ok { background: #D1FAE5; color: #065F46; }
+    .badge-muted { background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border); }
+
+    /* Transit Pill */
+    .transit-pill {
+      background: var(--surface-2);
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: calc(13px * var(--font-scale));
+      color: var(--text-muted);
+    }
+    .transit-main { font-weight: 600; }
+    .transit-wc { font-size: 12px; margin-top: 3px; }
+
+    /* Hotel Box */
+    .hotel-box {
+      margin-top: 8px;
+      padding: 8px 10px;
+      background: var(--surface-2);
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .hotel-local-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-top: 4px;
+      flex-wrap: wrap;
+    }
+    .hotel-local-text { font-weight: 700; font-size: 14px; }
+    .btn-mini-copy {
+      min-height: 34px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    /* Guest Note */
+    .guest-note-box {
+      margin-top: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .guest-note-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+    .guest-note-input {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 14px;
+      resize: vertical;
+    }
+
+    /* Thank You Card */
+    .thank-card {
+      margin-top: 16px;
+      background: var(--primary-soft);
+      border: 1px solid var(--primary);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .thank-title { font-weight: 800; font-size: 16px; color: var(--primary); }
+    .thank-desc { margin: 6px 0 0; font-size: 14px; }
+    .next-tours { margin-top: 10px; }
+    .next-tours-label { font-size: 12px; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; }
+    .next-tours-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    .next-tour-chip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    /* Overview Cards */
+    .overview-intro h2 { margin: 0 0 4px; font-size: 18px; }
+    .muted-text { color: var(--text-muted); font-size: 13px; margin: 0 0 12px; }
+    .ov-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      margin-bottom: 10px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .ov-summary {
+      padding: 13px 16px;
+      font-weight: 700;
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .ov-summary::after { content: "▾"; font-size: 14px; color: var(--text-muted); }
+    .ov-card[open] .ov-summary::after { content: "▴"; }
+    .ov-body {
+      padding: 0 16px 14px;
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+    }
+    .curr-note { font-size: 13px; margin-bottom: 8px; }
+    .curr-quick-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .curr-btn {
+      min-height: 36px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .curr-input-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .curr-input-row input {
+      width: 110px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-weight: 700;
+      font-size: 15px;
+    }
+    .curr-result { font-size: 16px; font-weight: 800; color: var(--primary); }
+    .checklist-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+    .chk-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-2);
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .chk-item input { width: 18px; height: 18px; accent-color: var(--primary); }
+    .faq-item { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px dashed var(--border); }
+    .faq-item:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
+    .faq-q { font-weight: 700; margin-bottom: 3px; }
+    .faq-a { font-size: 14px; color: var(--text-muted); }
+    .emg-grid { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    .emg-pill {
+      background: #FEE2E2;
+      color: #991B1B;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 14px;
+    }
+    .emg-note { margin: 0; font-size: 14px; color: var(--text-muted); }
+    .phrase-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+    .phrase-card {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .phrase-vi { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+    .phrase-local { font-size: 20px; font-weight: 800; margin: 4px 0; }
+    .phrase-phonetic { font-size: 12px; color: var(--primary); }
+
+    /* Floating Contact Buttons */
+    .fab-group {
+      position: fixed;
+      right: 16px;
+      bottom: 18px;
+      z-index: 60;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .fab-call {
+      background: var(--primary);
+      color: #FFFFFF;
+      text-decoration: none;
+      padding: 11px 15px;
+      border-radius: 999px;
+      font-weight: 800;
+      font-size: 13px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.22);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .fab-zalo {
+      background: #0068FF;
+      color: #FFFFFF;
+      text-decoration: none;
+      padding: 11px 14px;
+      border-radius: 999px;
+      font-weight: 800;
+      font-size: 13px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.22);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+      border-radius: 999px;
+      font-weight: 800;
+      font-size: 14px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.22);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Bottom Sheet (Mobile) & Centered Modal (Desktop) */
+    .sheet-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.52);
+      z-index: 100;
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .sheet-backdrop.open { display: flex; }
+    .sheet-box {
+      background: var(--surface);
+      color: var(--text);
+      width: 100%;
+      max-height: 85vh;
+      overflow-y: auto;
+      border-radius: 18px 18px 0 0;
+      padding: 18px 18px 28px;
+      box-shadow: 0 -8px 30px rgba(0,0,0,0.2);
+      animation: slideUp 0.2s ease-out;
+    }
+    @keyframes slideUp {
+      from { transform: translateY(30px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    @media (min-width: 768px) {
+      .sheet-backdrop { align-items: center; padding: 20px; }
+      .sheet-box {
+        max-width: 580px;
+        border-radius: 16px;
+        padding: 22px 24px;
+      }
+    }
+    .sheet-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .sheet-title { margin: 0; font-size: 18px; font-weight: 800; }
+    .sheet-local { font-size: 14px; color: var(--text-muted); margin-top: 2px; }
+    .sheet-close {
+      min-width: 40px;
+      min-height: 40px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 18px;
+      cursor: pointer;
+    }
+    .seg-details {
+      margin-top: 10px;
+      border-top: 1px dashed var(--border);
+      padding-top: 8px;
+    }
+    .seg-details-btn {
+      display: inline-block;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--primary);
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      list-style: none;
+    }
+    .seg-details-btn::-webkit-details-marker { display: none; }
+    .seg-details[open] .seg-details-btn {
+      background: var(--primary);
+      color: #FFFFFF;
+    }
+    .seg-details-body {
+      margin-top: 8px;
+      padding-top: 4px;
+    }
+    .sheet-section { margin-top: 10px; }
+    .sheet-section-title { font-size: 13px; font-weight: 800; color: var(--primary); margin-bottom: 4px; text-transform: uppercase; }
+    .sheet-text { font-size: 14px; margin: 0; }
+    .sheet-alert {
+      background: #FEF3C7;
+      color: #92400E;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    .sheet-danger {
+      background: #FEE2E2;
+      color: #991B1B;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    .page-footer {
+      margin-top: 18px;
+      padding: 12px 14px;
+      border-top: 1px dashed var(--border);
+      font-size: 12px;
+      color: var(--text-muted);
+      line-height: 1.5;
+    }
+
+    /* Print CSS */
+    @media print {
+      .zalo-tip, .sticky-nav, .fab-group, .fab-call, .no-print, .btn-detail, .btn-copy-day, .btn-mini-copy { display: none !important; }
+      body { background: #FFFFFF; color: #000000; padding-bottom: 0; }
+      .day-panel { display: block !important; page-break-inside: avoid; margin-bottom: 18px; }
+      .desktop-grid { display: block !important; }
+      .desktop-sidebar { display: none !important; }
+      .seg-card, .day-header-card, .ov-card { box-shadow: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="zalo-tip no-print">Mẹo: Nếu mở từ Zalo, bấm <strong>⋮</strong> (góc trên) → <strong>Mở bằng Safari / Chrome</strong> để xem mượt nhất.</div>
+
+  <header class="hero-banner">
+    <div class="hero-inner">
+      <div class="brand-row">
+        <span class="brand-pill">NICOTEX TOUR</span>
+        <span class="offline-pill">✓ Xem được khi không có mạng</span>
+      </div>
+      <h1 class="hero-title">Hà Nội – Bắc Kinh – Hà Nội</h1>
+      <div class="hero-meta">
+        <span>🗓️ 03/12/2026 – 07/12/2026</span>
+        <span>🚀 Khởi hành: 2026-12-03</span>
+        <span>🕒 GMT+8 (Nhanh hơn giờ VN +1 tiếng)</span>
+        <span>🚌 Tập trung: 08:00 ngày 03/12/2026 tại Xã Hồng Hưng, Gia Lộc, Hải Dương (đ/c cũ)</span>
+      </div>
+      <div class="countdown-pill" id="countdown-pill" style="display:none;"></div>
+      <div class="countdown-pill" id="dual-clock-pill" style="display:none;margin-left:6px;"></div>
+    </div>
+  </header>
+
+  <nav class="sticky-nav no-print">
+    <div class="sticky-inner">
+      <div class="utility-bar">
+        <input type="search" class="search-box" id="search-input" placeholder="Tìm điểm đến, món ăn, lưu ý..." oninput="filterItinerary(this.value)">
+        <button type="button" class="util-btn" id="btn-view-mode" onclick="toggleViewMode()">📋 Toàn tuyến</button>
+        <button type="button" class="util-btn" id="btn-font" onclick="toggleFont()">A-/A+</button>
+        <button type="button" class="util-btn" id="btn-dark" onclick="toggleDark()">🌙</button>
+        <button type="button" class="util-btn" onclick="window.print()">🖨️</button>
+      </div>
+      <div class="day-tabs day-tabs-mobile-only" id="day-tabs">
+        <button type="button" class="day-tab" data-target="overview" onclick="selectTab('overview')">📌 Tổng quan</button>
+        <button type="button" class="day-tab" data-target="0" onclick="selectTab(0)">D1</button><button type="button" class="day-tab" data-target="1" onclick="selectTab(1)">D2</button><button type="button" class="day-tab" data-target="2" onclick="selectTab(2)">D3</button><button type="button" class="day-tab" data-target="3" onclick="selectTab(3)">D4</button>
+      </div>
+    </div>
+  </nav>
+
+  <main class="main-wrap">
+    <div class="desktop-grid">
+      <aside class="desktop-sidebar no-print">
+        <div class="sidebar-title">Điều hướng hành trình</div>
+        <button type="button" class="side-nav-btn" data-target="overview" onclick="selectTab('overview')">
+          📌 Tổng quan & Sổ tay
+          <span class="side-nav-sub">Tiền tệ, Checklist, Hỏi đáp</span>
+        </button>
+        
+          <button type="button" class="side-nav-btn" data-target="0" onclick="selectTab(0)">
+            Ngày 1 (D1)
+            <span class="side-nav-sub">Hà Nội – Bắc Kinh (03/12/2026)</span>
+          </button>
+        
+          <button type="button" class="side-nav-btn" data-target="1" onclick="selectTab(1)">
+            Ngày 2 (D2)
+            <span class="side-nav-sub">Bắc Kinh – Vạn Lý Trường Thành (04/12/2026)</span>
+          </button>
+        
+          <button type="button" class="side-nav-btn" data-target="2" onclick="selectTab(2)">
+            Ngày 3 (D3)
+            <span class="side-nav-sub">Bắc Kinh – Hoàng Thành &amp; Di Hòa Viên (05/12/2026)</span>
+          </button>
+        
+          <button type="button" class="side-nav-btn" data-target="3" onclick="selectTab(3)">
+            Ngày 4 (D4)
+            <span class="side-nav-sub">Bắc Kinh – Hà Nội (06/12 – Rạng sáng 07/12/2026)</span>
+          </button>
+        
+      </aside>
+
+      <div class="content-area">
+        <div class="search-empty-msg" id="search-empty-msg">Không tìm thấy nội dung phù hợp với từ khóa.</div>
+        
+      <section class="day-panel" id="day-panel-overview" data-day-index="overview">
+        <div class="overview-intro">
+          <h2>📌 Thông tin Tổng quan & Sổ tay</h2>
+          <p class="muted-text">Chạm vào từng mục để mở khi cần. Mọi dữ liệu đều xem được khi không có mạng.</p>
+        </div>
+
+        
+          <details class="ov-card" open>
+            <summary class="ov-summary">💱 Quy đổi tiền tệ nhanh (RMB → VNĐ)</summary>
+            <div class="ov-body">
+              <div class="curr-note">Tỷ giá tham khảo: 1 RMB ≈ <strong>4.000 VNĐ</strong></div>
+              <div class="curr-quick-btns">
+                <button type="button" class="curr-btn" onclick="calcCurrency(10)">10 RMB</button><button type="button" class="curr-btn" onclick="calcCurrency(50)">50 RMB</button><button type="button" class="curr-btn" onclick="calcCurrency(100)">100 RMB</button><button type="button" class="curr-btn" onclick="calcCurrency(500)">500 RMB</button>
+              </div>
+              <div class="curr-input-row">
+                <input type="number" id="curr-input" min="0" step="any" value="100" oninput="calcCurrency(this.value)" aria-label="Số tiền ngoại tệ">
+                <span class="curr-eq">=</span>
+                <div class="curr-result" id="curr-result">400.000 VNĐ</div>
+              </div>
+            </div>
+          </details>
+        
+
+        
+          <details class="ov-card" open>
+            <summary class="ov-summary">🧳 Checklist tự chuẩn bị đồ (Tick lưu trên máy bạn)</summary>
+            <div class="ov-body">
+              <div class="checklist-grid">
+                
+                  <label class="chk-item">
+                    <input type="checkbox" id="chk-0" onchange="toggleChecklist(0, this.checked)">
+                    <span>Hộ chiếu gốc (đúng quyển đã scan làm visa, còn hạn &gt; 6 tháng)</span>
+                  </label>
+                
+                  <label class="chk-item">
+                    <input type="checkbox" id="chk-1" onchange="toggleChecklist(1, this.checked)">
+                    <span>Áo giữ nhiệt, áo phao dày, mặc nhiều lớp mỏng</span>
+                  </label>
+                
+                  <label class="chk-item">
+                    <input type="checkbox" id="chk-2" onchange="toggleChecklist(2, this.checked)">
+                    <span>Giày đế bằng / đế thấp êm chân (đi bộ nhiều)</span>
+                  </label>
+                
+                  <label class="chk-item">
+                    <input type="checkbox" id="chk-3" onchange="toggleChecklist(3, this.checked)">
+                    <span>Kem dưỡng ẩm, dưỡng thể (trời Bắc Kinh lạnh khô)</span>
+                  </label>
+                
+                  <label class="chk-item">
+                    <input type="checkbox" id="chk-4" onchange="toggleChecklist(4, this.checked)">
+                    <span>Ô gấp hoặc áo mưa mỏng</span>
+                  </label>
+                
+                  <label class="chk-item">
+                    <input type="checkbox" id="chk-5" onchange="toggleChecklist(5, this.checked)">
+                    <span>Pin sạc dự phòng chuẩn 3C (CCC), rõ dung lượng (CHỈ XÁCH TAY)</span>
+                  </label>
+                
+                  <label class="chk-item">
+                    <input type="checkbox" id="chk-6" onchange="toggleChecklist(6, this.checked)">
+                    <span>Tiền mặt NDT (đổi trước khi lên Nội Bài)</span>
+                  </label>
+                
+                  <label class="chk-item">
+                    <input type="checkbox" id="chk-7" onchange="toggleChecklist(7, this.checked)">
+                    <span>Thuốc cá nhân &amp; đồ ăn hợp khẩu vị (muối vừng, bánh kẹo đóng gói)</span>
+                  </label>
+                
+              </div>
+            </div>
+          </details>
+        
+
+        
+          <details class="ov-card">
+            <summary class="ov-summary">❓ Sổ tay Hỏi nhanh – Đáp gọn trước giờ đi</summary>
+            <div class="ov-body">
+              
+                <div class="faq-item">
+                  <div class="faq-q">Định mức hành lý của đoàn là bao nhiêu?</div>
+                  <div class="faq-a">Ký gửi: 23 kg / 1 kiện / người (quần áo, chất lỏng &gt; 70ml, dao cạo râu). Xách tay: 5 kg / người (hộ chiếu, tiền, điện thoại, sạc dự phòng). Không mang chất lỏng &gt; 100ml, dao kéo, bật lửa, chế phẩm từ thịt và hoa quả tươi.</div>
+                </div>
+              
+                <div class="faq-item">
+                  <div class="faq-q">Quy định về pin sạc dự phòng mang lên máy bay?</div>
+                  <div class="faq-a">Bắt buộc phải đạt tiêu chuẩn 3C (CCC), có ghi rõ dung lượng trên thiết bị và để trong hành lý xách tay. Tuyệt đối không để trong hành lý ký gửi.</div>
+                </div>
+              
+                <div class="faq-item">
+                  <div class="faq-q">Tiền tệ &amp; Tip trong tour?</div>
+                  <div class="faq-a">Tại Trung Quốc chỉ dùng đồng Nhân dân tệ (NDT), không nhận đổi VNĐ. Quý khách nên đổi NDT/USD trước khi lên sân bay Nội Bài (Nội Bài không có dịch vụ đổi tiền). Tiền tip cho HDV &amp; lái xe: 5 USD / người / ngày.</div>
+                </div>
+              
+                <div class="faq-item">
+                  <div class="faq-q">Khách sạn, ổ cắm điện &amp; liên lạc?</div>
+                  <div class="faq-a">Điện áp 220V, ổ cắm loại 2 chân tròn và 2 chân dẹt. Nên giữ danh thiếp khách sạn bằng tiếng Trung khi ra ngoài. Có thể mua SIM du lịch Trung Quốc để dùng Zalo, Facebook.</div>
+                </div>
+              
+                <div class="faq-item">
+                  <div class="faq-q">Lưu ý xuất cảnh &amp; thuế?</div>
+                  <div class="faq-a">Quý khách vui lòng kiểm tra các khoản thuế còn phải nộp (nếu có) trước khi làm thủ tục xuất cảnh để tránh bị tạm hoãn xuất cảnh.</div>
+                </div>
+              
+            </div>
+          </details>
+        
+
+        
+          <details class="ov-card">
+            <summary class="ov-summary">🏥 Y tế & Số khẩn cấp địa phương</summary>
+            <div class="ov-body">
+              <div class="emg-grid">
+                <div class="emg-pill">🚓 Cảnh sát: <strong>110</strong></div>
+                <div class="emg-pill">🚑 Cấp cứu: <strong>120</strong></div>
+              </div>
+              <p class="emg-note">Mang thuốc đặc trị cá nhân (tim mạch, huyết áp, tiểu đường) và thuốc phổ thông (say xe, đau bụng, cảm cúm). Lưu ảnh chụp Hộ chiếu + Visa trong điện thoại.</p>
+            </div>
+          </details>
+        
+
+        
+          <details class="ov-card">
+            <summary class="ov-summary">💬 Câu giao tiếp cứu cánh (Giơ cho người bản địa xem)</summary>
+            <div class="ov-body">
+              <div class="phrase-list">
+                
+                  <div class="phrase-card">
+                    <div class="phrase-vi">Nhà vệ sinh ở đâu?</div>
+                    <div class="phrase-local">洗手间在哪里？</div>
+                    <div class="phrase-phonetic">Đọc: Xǐshǒujiān zài nǎlǐ?</div>
+                  </div>
+                
+                  <div class="phrase-card">
+                    <div class="phrase-vi">Cái này bao nhiêu tiền?</div>
+                    <div class="phrase-local">这个多少钱？</div>
+                    <div class="phrase-phonetic">Đọc: Zhège duōshǎo qián?</div>
+                  </div>
+                
+                  <div class="phrase-card">
+                    <div class="phrase-vi">Không ăn cay</div>
+                    <div class="phrase-local">不要辣</div>
+                    <div class="phrase-phonetic">Đọc: Bú yào là</div>
+                  </div>
+                
+                  <div class="phrase-card">
+                    <div class="phrase-vi">Đưa tôi về khách sạn này</div>
+                    <div class="phrase-local">请送我回这家酒店</div>
+                    <div class="phrase-phonetic">Đọc: Qǐng sòng wǒ huí zhè jiā jiǔdiàn</div>
+                  </div>
+                
+              </div>
+            </div>
+          </details>
+        
+      </section>
+    
+        
+      <section class="day-panel" id="day-panel-0" data-day-index="0">
+        <div class="day-header-card">
+          <div class="day-header-top">
+            <div>
+              <div class="day-code-row">
+                <span class="day-code">Ngày 1 (D1)</span>
+                <span class="today-badge" id="today-badge-0" style="display:none;">● Hôm nay</span>
+              </div>
+              <h2 class="day-title">Hà Nội – Bắc Kinh (03/12/2026)</h2>
+              <div class="day-subtitle">Tập trung 08:00 · Bay CA742 (13:30 – 18:15) · Vương Phủ Tỉnh · Vịt quay</div>
+            </div>
+            <button type="button" class="btn-copy-day" onclick="copyDaySummary(0, this)" title="Copy tóm tắt ngày để gửi Zalo">📋 Copy ngày</button>
+          </div>
+
+          
+            <div class="intensity-bar">
+              <span class="int-pill">🚶 Đi bộ: <strong>Nhẹ – Vừa</strong></span>
+              <span class="int-pill">🚌 Ngồi xe: <strong>Ngắn (~45p)</strong></span>
+              <span class="int-pill">🌬️ Môi trường: <strong>Lạnh khô (-6°C đến 11°C)</strong></span>
+            </div>
+          
+          
+        </div>
+
+        <div class="timeline-wrap ">
+          
+      <div class="timeline-row" data-search="13:30 chuyến bay ca742 (hà nội → bắc kinh)  13:30 – 18:15 (giờ địa phương). tập trung 08:00 sáng tại xã hồng hưng, gia lộc, hải dương (đ/c cũ) để di chuyển ra sân bay.    hộ chiếu gốc an ninh chặt  ">
+        <div class="tl-time">13:30</div>
+        <div class="tl-axis"><span class="tl-dot card-flight"></span></div>
+        <div class="tl-content">
+          <div class="seg-card card-flight">
+            <div class="seg-top">
+              <div class="seg-title-wrap">
+                <span class="seg-icon" aria-hidden="true">✈️</span>
+                <div>
+                  <div class="seg-title">Chuyến bay CA742 (Hà Nội → Bắc Kinh)</div>
+                  
+                </div>
+              </div>
+            </div>
+
+            <div class="seg-summary">13:30 – 18:15 (giờ địa phương). Tập trung 08:00 sáng tại Xã Hồng Hưng, Gia Lộc, Hải Dương (đ/c cũ) để di chuyển ra sân bay.</div>
+            
+
+            
+
+            <div class="seg-badges"><span class="badge badge-danger">Hộ chiếu gốc</span><span class="badge badge-danger">An ninh chặt</span></div>
+
+            
+              <details class="seg-details">
+                <summary class="seg-details-btn">Chi tiết & Lưu ý ▾</summary>
+                <div class="seg-details-body">
+                  
+                  <div class="sheet-section"><div class="sheet-danger"><strong>⚠️ An ninh & Giấy tờ:</strong> Mang đúng Hộ chiếu gốc đã scan làm visa. Sạc dự phòng chuẩn 3C (CCC) để xách tay. Ký gửi tối đa 23kg/1 kiện, xách tay tối đa 5kg.</div></div>
+                  
+                  
+                  
+                  
+                </div>
+              </details>
+            
+          </div>
+        </div>
+      </div>
+    
+        <div class="timeline-row timeline-transit" data-search=" ~30 km ~45 phút cao tốc sân bay thủ đô bắc kinh vào trung tâm có nhà vệ sinh tại sảnh đến sân bay trước khi lên xe">
+          <div class="tl-time"></div>
+          <div class="tl-axis"><span class="tl-dot-transit"></span></div>
+          <div class="tl-content">
+            <div class="transit-pill">
+              <div class="transit-main">🚌 ~30 km · ~45 phút · Cao tốc sân bay Thủ đô Bắc Kinh vào trung tâm</div>
+              <div class="transit-wc">🚻 Có nhà vệ sinh tại sảnh đến sân bay trước khi lên xe</div>
+            </div>
+          </div>
+        </div>
+      
+      <div class="timeline-row" data-search=" phố đi bộ vương phủ tỉnh 王府井步行街 tự do dạo phố thương mại sầm uất bậc nhất bắc kinh. phố đi bộ vương phủ tỉnh là trung tâm mua sắm, ẩm thực đêm nổi tiếng với nhiều cửa hàng lâu đời và khu phố ăn vặt sầm uất.   phương án dự phòng nếu không kịp giờ sẽ bố trí sang ngày hôm sau. kẹo hồ lô (冰糖葫芦), sữa chua bình gốm bắc kinh (老北京酸奶), bánh đậu xanh cuộn lữ đả cổn (驴打滚), thịt cừu xiên nướng.">
+        <div class="tl-time"></div>
+        <div class="tl-axis"><span class="tl-dot card-sight"></span></div>
+        <div class="tl-content">
+          <div class="seg-card card-sight">
+            <div class="seg-top">
+              <div class="seg-title-wrap">
+                <span class="seg-icon" aria-hidden="true">🏯</span>
+                <div>
+                  <div class="seg-title">Phố đi bộ Vương Phủ Tỉnh</div>
+                  <div class="seg-local">王府井步行街</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="seg-summary">Tự do dạo phố thương mại sầm uất bậc nhất Bắc Kinh.</div>
+            <div class="seg-meta-line">⏰ Các trung tâm thương mại thường đóng cửa khoảng 21:30 – 22:00</div>
+
+            
+
+            <div class="seg-badges"><span class="badge badge-warn">Phương án dự phòng</span></div>
+
+            
+              <details class="seg-details">
+                <summary class="seg-details-btn">Chi tiết & Lưu ý ▾</summary>
+                <div class="seg-details-body">
+                  <div class="sheet-section"><div class="sheet-section-title">Thông tin điểm đến</div><p class="sheet-text">Phố đi bộ Vương Phủ Tỉnh là trung tâm mua sắm, ẩm thực đêm nổi tiếng với nhiều cửa hàng lâu đời và khu phố ăn vặt sầm uất.</p></div>
+                  
+                  <div class="sheet-section"><div class="sheet-alert"><strong>🔄 Phương án dự phòng:</strong> Nếu không kịp giờ sẽ bố trí sang ngày hôm sau.</div></div>
+                  <div class="sheet-section"><div class="sheet-section-title">📸 Mẹo & Góc chụp ảnh</div><p class="sheet-text">Bảng hiệu đèn neon rực rỡ đầu phố đi bộ, tòa nhà bách hóa Bắc Kinh và khu tiểu thực phố đêm.</p></div>
+                  <div class="sheet-section"><div class="sheet-section-title">🍢 Gợi ý ăn vặt & Quà</div><p class="sheet-text">Kẹo hồ lô (冰糖葫芦), sữa chua bình gốm Bắc Kinh (老北京酸奶), bánh đậu xanh cuộn Lữ Đả Cổn (驴打滚), thịt cừu xiên nướng.</p></div>
+                  <div class="sheet-section"><div class="sheet-section-title">⏰ Giờ đóng cửa / Lưu ý giờ</div><p class="sheet-text">Các trung tâm thương mại thường đóng cửa khoảng 21:30 – 22:00</p></div>
+                </div>
+              </details>
+            
+          </div>
+        </div>
+      </div>
+    
+      <div class="timeline-row" data-search=" bữa tối &amp; về khách sạn  dùng bữa tối tại nhà hàng địa phương, sau đó về khách sạn nhận phòng nghỉ ngơi.      ">
+        <div class="tl-time"></div>
+        <div class="tl-axis"><span class="tl-dot card-meal"></span></div>
+        <div class="tl-content">
+          <div class="seg-card card-meal">
+            <div class="seg-top">
+              <div class="seg-title-wrap">
+                <span class="seg-icon" aria-hidden="true">🍽️</span>
+                <div>
+                  <div class="seg-title">Bữa tối &amp; Về khách sạn</div>
+                  
+                </div>
+              </div>
+            </div>
+
+            <div class="seg-summary">Dùng bữa tối tại nhà hàng địa phương, sau đó về khách sạn nhận phòng nghỉ ngơi.</div>
+            
+
+            
+
+            
+
+            
+          </div>
+        </div>
+      </div>
+    
+      <div class="timeline-row" data-search=" nhận phòng khách sạn kinh thượng quốc tế 京上国际酒店 kiểm tra phòng &amp; đồ đạc khi nhận phòng; giữ danh thiếp khách sạn khi ra ngoài.  số 15 đường hoàn khoa trung, quận thông châu, bắc kinh 京上国际酒店 - 北京市通州区环科中路15号院   ">
+        <div class="tl-time"></div>
+        <div class="tl-axis"><span class="tl-dot card-hotel"></span></div>
+        <div class="tl-content">
+          <div class="seg-card card-hotel">
+            <div class="seg-top">
+              <div class="seg-title-wrap">
+                <span class="seg-icon" aria-hidden="true">🏨</span>
+                <div>
+                  <div class="seg-title">Nhận phòng Khách sạn Kinh Thượng Quốc Tế</div>
+                  <div class="seg-local">京上国际酒店</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="seg-summary">Kiểm tra phòng &amp; đồ đạc khi nhận phòng; giữ danh thiếp khách sạn khi ra ngoài.</div>
+            
+
+            
+              <div class="hotel-box">
+                <div><strong>Địa chỉ:</strong> Số 15 đường Hoàn Khoa Trung, quận Thông Châu, Bắc Kinh</div>
+                
+                  <div class="hotel-local-row">
+                    <span class="hotel-local-text">京上国际酒店 - 北京市通州区环科中路15号院</span>
+                    <button type="button" class="btn-mini-copy" onclick="copyText(&quot;京上国际酒店 - 北京市通州区环科中路15号院&quot;, this)">📋 Copy cho taxi</button>
+                  </div>
+                
+              </div>
+            
+
+            
+
+            
+          </div>
+        </div>
+      </div>
+    
+        </div>
+
+        <div class="guest-note-box no-print">
+          <label class="guest-note-label" for="guest-note-0">📝 Ghi chú riêng của bạn (chỉ lưu trên máy bạn):</label>
+          <textarea id="guest-note-0" class="guest-note-input" rows="2" placeholder="VD: Số phòng khách sạn, món quà cần mua..." oninput="saveGuestNote(0, this.value)"></textarea>
+        </div>
+
+        
+      </section>
+    
+      <section class="day-panel" id="day-panel-1" data-day-index="1">
+        <div class="day-header-card">
+          <div class="day-header-top">
+            <div>
+              <div class="day-code-row">
+                <span class="day-code">Ngày 2 (D2)</span>
+                <span class="today-badge" id="today-badge-1" style="display:none;">● Hôm nay</span>
+              </div>
+              <h2 class="day-title">Bắc Kinh – Vạn Lý Trường Thành (04/12/2026)</h2>
+              <div class="day-subtitle">Cư Dung Quan · Trường Lăng · Tổ Chim · Cao su &amp; Trà</div>
+            </div>
+            <button type="button" class="btn-copy-day" onclick="copyDaySummary(1, this)" title="Copy tóm tắt ngày để gửi Zalo">📋 Copy ngày</button>
+          </div>
+
+          
+            <div class="intensity-bar">
+              <span class="int-pill">🚶 Đi bộ: <strong>Nhiều (~10.000+ bước)</strong></span>
+              <span class="int-pill">🚌 Ngồi xe: <strong>Trung bình (~2.5h)</strong></span>
+              <span class="int-pill">🌬️ Môi trường: <strong>Ngoài trời, gió lạnh</strong></span>
+            </div>
+          
+          
+        </div>
+
+        <div class="timeline-wrap no-times">
+          
+        <div class="timeline-row timeline-transit" data-search=" ~60 km ~1h15 – 1h30 cao tốc hướng tây bắc (có thể đông xe buổi sáng) có nhà vệ sinh tại khu vực cổng vào cư dung quan">
+          <div class="tl-time"></div>
+          <div class="tl-axis"><span class="tl-dot-transit"></span></div>
+          <div class="tl-content">
+            <div class="transit-pill">
+              <div class="transit-main">🚌 ~60 km · ~1h15 – 1h30 · Cao tốc hướng Tây Bắc (có thể đông xe buổi sáng)</div>
+              <div class="transit-wc">🚻 Có nhà vệ sinh tại khu vực cổng vào Cư Dung Quan</div>
+            </div>
+          </div>
+        </div>
+      
+      <div class="timeline-row" data-search=" vạn lý trường thành – cư dung quan 居庸关长城 chinh phục một trong những cửa ải hiểm yếu và hùng vĩ nhất của trường thành. cư dung quan nằm trong thung lũng núi non trùng điệp phía tây bắc bắc kinh, nổi tiếng với địa thế hiểm trở và các đoạn tường thành dốc ấn tượng.   đi bộ nhiều  mang theo trà/nước ấm giữ nhiệt, sô-cô-la hoặc bánh ngọt ăn nhẹ lấy sức trước khi leo bậc đá.">
+        <div class="tl-time"></div>
+        <div class="tl-axis"><span class="tl-dot card-sight"></span></div>
+        <div class="tl-content">
+          <div class="seg-card card-sight">
+            <div class="seg-top">
+              <div class="seg-title-wrap">
+                <span class="seg-icon" aria-hidden="true">🏯</span>
+                <div>
+                  <div class="seg-title">Vạn Lý Trường Thành – Cư Dung Quan</div>
+                  <div class="seg-local">居庸关长城</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="seg-summary">Chinh phục một trong những cửa ải hiểm yếu và hùng vĩ nhất của Trường Thành.</div>
+            
+
+            
+
+            <div class="seg-badges"><span class="badge badge-info">Đi bộ nhiều</span></div>
+
+            
+              <details class="seg-details">
+                <summary class="seg-details-btn">Chi tiết & Lưu ý ▾</summary>
+                <div class="seg-details-body">
+                  <div class="sheet-section"><div class="sheet-section-title">Thông tin điểm đến</div><p class="sheet-text">Cư Dung Quan nằm trong thung lũng núi non trùng điệp phía Tây Bắc Bắc Kinh, nổi tiếng với địa thế hiểm trở và các đoạn tường thành dốc ấn tượng.</p></div>
+                  <div class="sheet-section"><div class="sheet-danger"><strong>⚠️ An ninh & Giấy tờ:</strong> Bậc đá cao và dốc, gió rất lạnh — mặc áo giữ nhiệt + áo phao, đi giày đế bằng/đế thấp bám tốt.</div></div>
+                  
+                  <div class="sheet-section"><div class="sheet-section-title">📸 Mẹo & Góc chụp ảnh</div><p class="sheet-text">Đứng từ các vọng lâu trên cao chụp ngược xuống thung lũng núi để lấy toàn cảnh tường thành uốn lượn, và cổng thành Vân Đài (云台).</p></div>
+                  <div class="sheet-section"><div class="sheet-section-title">🍢 Gợi ý ăn vặt & Quà</div><p class="sheet-text">Mang theo trà/nước ấm giữ nhiệt, sô-cô-la hoặc bánh ngọt ăn nhẹ lấy sức trước khi leo bậc đá.</p></div>
+                  
+                </div>
+              </details>
+            
+          </div>
+        </div>
+      </div>
+    
+      <div class="timeline-row" data-search=" ăn trưa &amp; điểm mua sắm: cao su thiên nhiên · trà 乳胶 · 茶叶 dùng bữa trưa nhà hàng; tham quan cửa hàng sản phẩm cao su thiên nhiên và cửa hàng trà.      ">
+        <div class="tl-time"></div>
+        <div class="tl-axis"><span class="tl-dot card-meal"></span></div>
+        <div class="tl-content">
+          <div class="seg-card card-meal">
+            <div class="seg-top">
+              <div class="seg-title-wrap">
+                <span class="seg-icon" aria-hidden="true">🍽️</span>
+                <div>
+                  <div class="seg-title">Ăn trưa &amp; Điểm mua sắm: Cao su thiên nhiên · Trà</div>
+                  <div class="seg-local">乳胶 · 茶叶</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="seg-summary">Dùng bữa trưa nhà hàng; tham quan cửa hàng sản phẩm cao su thiên nhiên và cửa hàng trà.</div>
+            
+
+            
+
+            
+
+            
+          </div>
+        </div>
+      </div>
+    
+        <div class="timeline-row timeline-transit" data-search=" ~35 km ~45 phút di chuyển sang khu vực thập tam lăng ">
+          <div class="tl-time"></div>
+          <div class="tl-axis"><span class="tl-dot-transit"></span></div>
+          <div class="tl-content">
+            <div class="transit-pill">
+              <div class="transit-main">🚌 ~35 km · ~45 phút · Di chuyển sang khu vực Thập Tam Lăng</div>
+              
+            </div>
+          </div>
+        </div>
+      
+      <div class="timeline-row" data-search=" trường lăng 长陵 lăng mộ lớn và nguyên vẹn nhất trong quần thể lăng tẩm triều minh. trường lăng là nơi an nghỉ của hoàng đế minh thành tổ (chu đệ), nổi bật với điện lăng ân bằng gỗ quý khổng lồ.     ">
+        <div class="tl-time"></div>
+        <div class="tl-axis"><span class="tl-dot card-sight"></span></div>
+        <div class="tl-content">
+          <div class="seg-card card-sight">
+            <div class="seg-top">
+              <div class="seg-title-wrap">
+                <span class="seg-icon" aria-hidden="true">🏯</span>
+                <div>
+                  <div class="seg-title">Trường Lăng</div>
+                  <div class="seg-local">长陵</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="seg-summary">Lăng mộ lớn và nguyên vẹn nhất trong quần thể lăng tẩm triều Minh.</div>
+            
+
+            
+
+            
+
+            
+              <details class="seg-details">
+                <summary class="seg-details-btn">Chi tiết & Lưu ý ▾</summary>
+                <div class="seg-details-body">
+                  <div class="sheet-section"><div class="sheet-section-title">Thông tin điểm đến</div><p class="sheet-text">Trường Lăng là nơi an nghỉ của Hoàng đế Minh Thành Tổ (Chu Đệ), nổi bật với điện Lăng Ân bằng gỗ quý khổng lồ.</p></div>
+                  
+                  
+                  <div class="sheet-section"><div class="sheet-section-title">📸 Mẹo & Góc chụp ảnh</div><p class="sheet-text">Cổng đỏ Lăng Ân Môn, hàng cột gỗ kim ty nam mộc khổng lồ bên trong Điện Lăng Ân và sân gạch cổ rợp bóng thông.</p></div>
+                  
+                  
+                </div>
+              </details>
+            
+          </div>
+        </div>
+      </div>
+    
+        <div class="timeline-row timeline-transit" data-search=" ~45 km ~1 tiếng chạy về nội đô bắc kinh (dễ ùn nhẹ cuối chiều) ">
+          <div class="tl-time"></div>
+          <div class="tl-axis"><span class="tl-dot-transit"></span></div>
+          <div class="tl-content">
+            <div class="transit-pill">
+              <div class="transit-main">🚌 ~45 km · ~1 tiếng · Chạy về nội đô Bắc Kinh (dễ ùn nhẹ cuối chiều)</div>
+              
+            </div>
+          </div>
+        </div>
+      
+      <div class="timeline-row" data-search=" tham quan bên ngoài sân vận động tổ chim 鸟巢 biểu tượng kiến trúc hiện đại của thế vận hội bắc kinh 2008.      ">
+        <div class="tl-time"></div>
+        <div class="tl-axis"><span class="tl-dot card-sight"></span></div>
+        <div class="tl-content">
+          <div class="seg-card card-sight">
+            <div class="seg-top">
+              <div class="seg-title-wrap">
+                <span class="seg-icon" aria-hidden="true">🏯</span>
+                <div>
+                  <div class="seg-title">Tham quan bên ngoài Sân vận động Tổ Chim</div>
+                  <div class="seg-local">鸟巢</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="seg-summary">Biểu tượng kiến trúc hiện đại của Thế vận hội Bắc Kinh 2008.</div>
+            
+
+            
+
+            
+
+            
+              <details class="seg-details">
+                <summary class="seg-details-btn">Chi tiết & Lưu ý ▾</summary>
+                <div class="seg-details-body">
+                  
+                  
+                  
+                  <div class="sheet-section"><div class="sheet-section-title">📸 Mẹo & Góc chụp ảnh</div><p class="sheet-text">Quảng trường phía Nam lấy trọn kết cấu thép đan xen; chụp cùng Thủy Lập Phương (水立方) phát sáng xanh ngay kế bên nếu trời chạng vạng.</p></div>
+                  
+                  
+                </div>
+              </details>
+            
+          </div>
+        </div>
+      </div>
+    
+      <div class="timeline-row" data-search=" bữa tối &amp; nghỉ đêm tại bắc kinh  ăn tối tại nhà hàng địa phương, về khách sạn nghỉ ngơi.      ">
+        <div class="tl-time"></div>
+        <div class="tl-axis"><span class="tl-dot card-meal"></span></div>
+        <div class="tl-content">
+          <div class="seg-card card-meal">
+            <div class="seg-top">
+              <div class="seg-title-wrap">
+                <span class="seg-icon" aria-hidden="true">🍽️</span>
+                <div>
+                  <div class="seg-title">Bữa tối &amp; Nghỉ đêm tại Bắc Kinh</div>
+                  
+                </div>
+              </div>
+            </div>
+
+            <div class="seg-summary">Ăn tối tại nhà hàng địa phương, về khách sạn nghỉ ngơi.</div>
+            
+
+            
+
+            
+
+            
+          </div>
+        </div>
+      </div>
+    
+      <div class="timeline-row" data-search=" nghỉ đêm tại khách sạn kinh thượng quốc tế 京上国际酒店   số 15 đường hoàn khoa trung, quận thông châu, bắc kinh 京上国际酒店 - 北京市通州区环科中路15号院   ">
+        <div class="tl-time"></div>
+        <div class="tl-axis"><span class="tl-dot card-hotel"></span></div>
+        <div class="tl-content">
+          <div class="seg-card card-hotel">
+            <div class="seg-top">
+              <div class="seg-title-wrap">
+                <span class="seg-icon" aria-hidden="true">🏨</span>
+                <div>
+                  <div class="seg-title">Nghỉ đêm tại Khách sạn Kinh Thượng Quốc Tế</div>
+                  <div class="seg-local">京上国际酒店</div>
+                </div>
+              </div>
+            </div>
+
+            
+            
+
+            
+              <div class="hotel-box">
+                <div><strong>Địa chỉ:</strong> Số 15 đường Hoàn Khoa Trung, quận Thông Châu, Bắc Kinh</div>
+                
+                  <div class="hotel-local-row">
+                    <span class="hotel-local-text">京上国际酒店 - 北京市通州区环科中路15号院</span>
+                    <button type="button" class="btn-mini-copy" onclick="copyText(&quot;京上国际酒店 - 北京市通州区环科中路15号院&quot;, this)">📋 Copy cho taxi</button>
+                  </div>
+                
+              </div>
+            
+
+            
+
+            
+          </div>
+        </div>
+      </div>
+    
+        </div>
+
+        <div class="guest-note-box no-print">
+          <label class="guest-note-label" for="guest-note-1">📝 Ghi chú riêng của bạn (chỉ lưu trên máy bạn):</label>
+          <textarea id="guest-note-1" class="guest-note-input" rows="2" placeholder="VD: Số phòng khách sạn, món quà cần mua..." oninput="saveGuestNote(1, this.value)"></textarea>
+        </div>
+
+        
+      </section>
+    
+      <section class="day-panel" id="day-panel-2" data-day-index="2">
+        <div class="day-header-card">
+          <div class="day-header-top">
+            <div>
+              <div class="day-code-row">
+                <span class="day-code">Ngày 3 (D3)</span>
+                <span class="today-badge" id="today-badge-2" style="display:none;">● Hôm nay</span>
+              </div>
+              <h2 class="day-title">Bắc Kinh – Hoàng Thành &amp; Di Hòa Viên (05/12/2026)</h2>
+              <div class="day-subtitle">Thiên An Môn · Cố Cung (hoặc Thiên Đàn) · Di Hòa Viên · Đồng Nhân Đường</div>
+            </div>
+            <button type="button" class="btn-copy-day" onclick="copyDaySummary(2, this)" title="Copy tóm tắt ngày để gửi Zalo">📋 Copy ngày</button>
+          </div>
+
+          
+            <div class="intensity-bar">
+              <span class="int-pill">🚶 Đi bộ: <strong>Rất nhiều (~12.000 bước)</strong></span>
+              <span class="int-pill">🚌 Ngồi xe: <strong>Ngắn (~1h)</strong></span>
+              <span class="int-pill">🌬️ Môi trường: <strong>Ngoài trời, lạnh khô</strong></span>
+            </div>
+          
+          
+        </div>
+
+        <div class="timeline-wrap no-times">
+          
+      <div class="timeline-row" data-search=" quảng trường thiên an môn 天安门广场 quảng trường trung tâm rộng lớn bậc nhất thế giới.    hộ chiếu gốc an ninh chặt đi bộ nhiều  ">
+        <div class="tl-time"></div>
+        <div class="tl-axis"><span class="tl-dot card-sight"></span></div>
+        <div class="tl-content">
+          <div class="seg-card card-sight">
+            <div class="seg-top">
+              <div class="seg-title-wrap">
+                <span class="seg-icon" aria-hidden="true">🏯</span>
+                <div>
+                  <div class="seg-title">Quảng trường Thiên An Môn</div>
+                  <div class="seg-local">天安门广场</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="seg-summary">Quảng trường trung tâm rộng lớn bậc nhất thế giới.</div>
+            
+
+            
+
+            <div class="seg-badges"><span class="badge badge-danger">Hộ chiếu gốc</span><span class="badge badge-danger">An ninh chặt</span><span class="badge badge-info">Đi bộ nhiều</span></div>
+
+            
+              <details class="seg-details">
+                <summary class="seg-details-btn">Chi tiết & Lưu ý ▾</summary>
+                <div class="seg-details-body">
+                  
+                  <div class="sheet-section"><div class="sheet-danger"><strong>⚠️ An ninh & Giấy tờ:</strong> BẮT BUỘC mang Hộ chiếu gốc. Kiểm tra an ninh nghiêm ngặt, không mang bật lửa, dao kéo, chất lỏng dễ cháy.</div></div>
+                  
+                  <div class="sheet-section"><div class="sheet-section-title">📸 Mẹo & Góc chụp ảnh</div><p class="sheet-text">Chụp toàn cảnh lầu thành Thiên An Môn màu đỏ son hướng từ phía nam đại lộ Trường An và Bia Kỷ niệm Anh hùng Nhân dân.</p></div>
+                  
+                  
+                </div>
+              </details>
+            
+          </div>
+        </div>
+      </div>
+    
+      <div class="timeline-row" data-search=" cố cung / tử cấm thành (hoặc thiên đàn) 故宫 / 天坛 quần thể hoàng cung triều minh – thanh lớn nhất thế giới. tử cấm thành gồm hàng trăm cung điện mái ngói lưu ly vàng rực rỡ, là trung tâm quyền lực suốt gần 500 năm lịch sử trung hoa.   hộ chiếu gốc phương án dự phòng đi bộ nhiều lưu ý: nếu không đặt được vé cố cung sẽ đổi sang tham quan thiên đàn (temple of heaven). kem hình kiến trúc cố cung (故宫雪糕) bán trong khuôn viên — vừa ăn vừa check-in rất đẹp.">
+        <div class="tl-time"></div>
+        <div class="tl-axis"><span class="tl-dot card-sight"></span></div>
+        <div class="tl-content">
+          <div class="seg-card card-sight">
+            <div class="seg-top">
+              <div class="seg-title-wrap">
+                <span class="seg-icon" aria-hidden="true">🏯</span>
+                <div>
+                  <div class="seg-title">Cố Cung / Tử Cấm Thành (hoặc Thiên Đàn)</div>
+                  <div class="seg-local">故宫 / 天坛</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="seg-summary">Quần thể hoàng cung triều Minh – Thanh lớn nhất thế giới.</div>
+            <div class="seg-meta-line">⏰ Đóng cửa thứ Hai hàng tuần; ngưng nhận khách buổi chiều sớm</div>
+
+            
+
+            <div class="seg-badges"><span class="badge badge-danger">Hộ chiếu gốc</span><span class="badge badge-warn">Phương án dự phòng</span><span class="badge badge-info">Đi bộ nhiều</span></div>
+
+            
+              <details class="seg-details">
+                <summary class="seg-details-btn">Chi tiết & Lưu ý ▾</summary>
+                <div class="seg-details-body">
+                  <div class="sheet-section"><div class="sheet-section-title">Thông tin điểm đến</div><p class="sheet-text">Tử Cấm Thành gồm hàng trăm cung điện mái ngói lưu ly vàng rực rỡ, là trung tâm quyền lực suốt gần 500 năm lịch sử Trung Hoa.</p></div>
+                  
+                  <div class="sheet-section"><div class="sheet-alert"><strong>🔄 Phương án dự phòng:</strong> Lưu ý: Nếu không đặt được vé Cố Cung sẽ đổi sang tham quan Thiên Đàn (Temple of Heaven).</div></div>
+                  <div class="sheet-section"><div class="sheet-section-title">📸 Mẹo & Góc chụp ảnh</div><p class="sheet-text">Trục chính Điện Thái Hòa (太和殿), bức tường đỏ Ngọ Môn (午门) và tháp canh góc thành (角楼) soi bóng hào nước (hoặc Điện Kỳ Niên Đàn mái xanh nếu đi Thiên Đàn).</p></div>
+                  <div class="sheet-section"><div class="sheet-section-title">🍢 Gợi ý ăn vặt & Quà</div><p class="sheet-text">Kem hình kiến trúc Cố Cung (故宫雪糕) bán trong khuôn viên — vừa ăn vừa check-in rất đẹp.</p></div>
+                  <div class="sheet-section"><div class="sheet-section-title">⏰ Giờ đóng cửa / Lưu ý giờ</div><p class="sheet-text">Đóng cửa thứ Hai hàng tuần; ngưng nhận khách buổi chiều sớm</p></div>
+                </div>
+              </details>
+            
+          </div>
+        </div>
+      </div>
+    
+      <div class="timeline-row" data-search=" bữa trưa &amp; điểm mua sắm: đồng nhân đường 同仁堂 ăn trưa, tham quan cửa hàng thuốc đông y hoàng gia lâu đời đồng nhân đường.      ">
+        <div class="tl-time"></div>
+        <div class="tl-axis"><span class="tl-dot card-meal"></span></div>
+        <div class="tl-content">
+          <div class="seg-card card-meal">
+            <div class="seg-top">
+              <div class="seg-title-wrap">
+                <span class="seg-icon" aria-hidden="true">🍽️</span>
+                <div>
+                  <div class="seg-title">Bữa trưa &amp; Điểm mua sắm: Đồng Nhân Đường</div>
+                  <div class="seg-local">同仁堂</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="seg-summary">Ăn trưa, tham quan cửa hàng thuốc Đông y Hoàng gia lâu đời Đồng Nhân Đường.</div>
+            
+
+            
+
+            
+
+            
+          </div>
+        </div>
+      </div>
+    
+        <div class="timeline-row timeline-transit" data-search=" ~20 km ~40 phút di chuyển về phía tây bắc nội đô ">
+          <div class="tl-time"></div>
+          <div class="tl-axis"><span class="tl-dot-transit"></span></div>
+          <div class="tl-content">
+            <div class="transit-pill">
+              <div class="transit-main">🚌 ~20 km · ~40 phút · Di chuyển về phía Tây Bắc nội đô</div>
+              
+            </div>
+          </div>
+        </div>
+      
+      <div class="timeline-row" data-search=" di hòa viên 颐和园 hoa viên hoàng gia nổi tiếng với hồ côn minh và hành lang dài. nơi nghỉ mát của từ hy thái hậu, kết hợp hài hòa giữa hồ nước rộng lớn, núi vạn thọ và kiến trúc cung đình tinh xảo.   đi bộ nhiều  ">
+        <div class="tl-time"></div>
+        <div class="tl-axis"><span class="tl-dot card-sight"></span></div>
+        <div class="tl-content">
+          <div class="seg-card card-sight">
+            <div class="seg-top">
+              <div class="seg-title-wrap">
+                <span class="seg-icon" aria-hidden="true">🏯</span>
+                <div>
+                  <div class="seg-title">Di Hòa Viên</div>
+                  <div class="seg-local">颐和园</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="seg-summary">Hoa viên hoàng gia nổi tiếng với Hồ Côn Minh và Hành lang dài.</div>
+            
+
+            
+
+            <div class="seg-badges"><span class="badge badge-info">Đi bộ nhiều</span></div>
+
+            
+              <details class="seg-details">
+                <summary class="seg-details-btn">Chi tiết & Lưu ý ▾</summary>
+                <div class="seg-details-body">
+                  <div class="sheet-section"><div class="sheet-section-title">Thông tin điểm đến</div><p class="sheet-text">Nơi nghỉ mát của Từ Hy Thái Hậu, kết hợp hài hòa giữa hồ nước rộng lớn, núi Vạn Thọ và kiến trúc cung đình tinh xảo.</p></div>
+                  
+                  
+                  <div class="sheet-section"><div class="sheet-section-title">📸 Mẹo & Góc chụp ảnh</div><p class="sheet-text">Cầu Thập Thất Khổng (十七孔桥) bắc qua Hồ Côn Minh, Thuyền đá Thanh Yến Phảng (清晏舫) và Hành lang dài (长廊) vẽ tranh cổ.</p></div>
+                  
+                  
+                </div>
+              </details>
+            
+          </div>
+        </div>
+      </div>
+    
+      <div class="timeline-row" data-search=" nghỉ đêm tại khách sạn kinh thượng quốc tế 京上国际酒店   số 15 đường hoàn khoa trung, quận thông châu, bắc kinh 京上国际酒店 - 北京市通州区环科中路15号院   ">
+        <div class="tl-time"></div>
+        <div class="tl-axis"><span class="tl-dot card-hotel"></span></div>
+        <div class="tl-content">
+          <div class="seg-card card-hotel">
+            <div class="seg-top">
+              <div class="seg-title-wrap">
+                <span class="seg-icon" aria-hidden="true">🏨</span>
+                <div>
+                  <div class="seg-title">Nghỉ đêm tại Khách sạn Kinh Thượng Quốc Tế</div>
+                  <div class="seg-local">京上国际酒店</div>
+                </div>
+              </div>
+            </div>
+
+            
+            
+
+            
+              <div class="hotel-box">
+                <div><strong>Địa chỉ:</strong> Số 15 đường Hoàn Khoa Trung, quận Thông Châu, Bắc Kinh</div>
+                
+                  <div class="hotel-local-row">
+                    <span class="hotel-local-text">京上国际酒店 - 北京市通州区环科中路15号院</span>
+                    <button type="button" class="btn-mini-copy" onclick="copyText(&quot;京上国际酒店 - 北京市通州区环科中路15号院&quot;, this)">📋 Copy cho taxi</button>
+                  </div>
+                
+              </div>
+            
+
+            
+
+            
+          </div>
+        </div>
+      </div>
+    
+        </div>
+
+        <div class="guest-note-box no-print">
+          <label class="guest-note-label" for="guest-note-2">📝 Ghi chú riêng của bạn (chỉ lưu trên máy bạn):</label>
+          <textarea id="guest-note-2" class="guest-note-input" rows="2" placeholder="VD: Số phòng khách sạn, món quà cần mua..." oninput="saveGuestNote(2, this.value)"></textarea>
+        </div>
+
+        
+      </section>
+    
+      <section class="day-panel" id="day-panel-3" data-day-index="3">
+        <div class="day-header-card">
+          <div class="day-header-top">
+            <div>
+              <div class="day-code-row">
+                <span class="day-code">Ngày 4 (D4)</span>
+                <span class="today-badge" id="today-badge-3" style="display:none;">● Hôm nay</span>
+              </div>
+              <h2 class="day-title">Bắc Kinh – Hà Nội (06/12 – Rạng sáng 07/12/2026)</h2>
+              <div class="day-subtitle">Bắc Hải · Thập Sát Hải · Đá quý · Bay đêm CA883 (23:55 – 03:15+1)</div>
+            </div>
+            <button type="button" class="btn-copy-day" onclick="copyDaySummary(3, this)" title="Copy tóm tắt ngày để gửi Zalo">📋 Copy ngày</button>
+          </div>
+
+          
+            <div class="intensity-bar">
+              <span class="int-pill">🚶 Đi bộ: <strong>Vừa</strong></span>
+              <span class="int-pill">🚌 Ngồi xe: <strong>Trung bình</strong></span>
+              <span class="int-pill">🌬️ Môi trường: <strong>Công viên &amp; Hồ</strong></span>
+            </div>
+          
+          <div class="day-alert-banner"><strong>⚠️ Lưu ý ngày này:</strong> Trả phòng buổi sáng, kiểm tra kỹ hành lý &amp; hộ chiếu mang theo xe vì tối đoàn ra thẳng sân bay.</div>
+        </div>
+
+        <div class="timeline-wrap ">
+          
+      <div class="timeline-row" data-search=" công viên bắc hải 北海公园 công viên hoàng gia cổ kính với bạch tháp nổi bật trên đảo quỳnh hoa.      ">
+        <div class="tl-time"></div>
+        <div class="tl-axis"><span class="tl-dot card-sight"></span></div>
+        <div class="tl-content">
+          <div class="seg-card card-sight">
+            <div class="seg-top">
+              <div class="seg-title-wrap">
+                <span class="seg-icon" aria-hidden="true">🏯</span>
+                <div>
+                  <div class="seg-title">Công viên Bắc Hải</div>
+                  <div class="seg-local">北海公园</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="seg-summary">Công viên hoàng gia cổ kính với Bạch Tháp nổi bật trên đảo Quỳnh Hoa.</div>
+            
+
+            
+
+            
+
+            
+              <details class="seg-details">
+                <summary class="seg-details-btn">Chi tiết & Lưu ý ▾</summary>
+                <div class="seg-details-body">
+                  
+                  
+                  
+                  <div class="sheet-section"><div class="sheet-section-title">📸 Mẹo & Góc chụp ảnh</div><p class="sheet-text">Bạch Tháp trắng nổi bật trên đảo Quỳnh Hoa nhìn từ cầu đá Vĩnh An, và Bức tường Cửu Long (九龙壁).</p></div>
+                  
+                  
+                </div>
+              </details>
+            
+          </div>
+        </div>
+      </div>
+    
+      <div class="timeline-row" data-search=" thập sát hải 什刹海 dạo quanh khu hồ và ngõ cổ (hutong) mang đậm nét bắc kinh xưa.      trà nóng quán ven hồ, kẹo hồ lô, bánh bao hấp và đồ lưu niệm thủ công khu ngõ cổ yên đại tà nhai (烟袋斜街).">
+        <div class="tl-time"></div>
+        <div class="tl-axis"><span class="tl-dot card-sight"></span></div>
+        <div class="tl-content">
+          <div class="seg-card card-sight">
+            <div class="seg-top">
+              <div class="seg-title-wrap">
+                <span class="seg-icon" aria-hidden="true">🏯</span>
+                <div>
+                  <div class="seg-title">Thập Sát Hải</div>
+                  <div class="seg-local">什刹海</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="seg-summary">Dạo quanh khu hồ và ngõ cổ (Hutong) mang đậm nét Bắc Kinh xưa.</div>
+            
+
+            
+
+            
+
+            
+              <details class="seg-details">
+                <summary class="seg-details-btn">Chi tiết & Lưu ý ▾</summary>
+                <div class="seg-details-body">
+                  
+                  
+                  
+                  <div class="sheet-section"><div class="sheet-section-title">📸 Mẹo & Góc chụp ảnh</div><p class="sheet-text">Cầu Ngân Đĩnh (银锭桥) ngắm mặt hồ yên bình với dãy núi Tây Sơn phía xa, và các ngõ cổ Hutong đèn lồng đỏ.</p></div>
+                  <div class="sheet-section"><div class="sheet-section-title">🍢 Gợi ý ăn vặt & Quà</div><p class="sheet-text">Trà nóng quán ven hồ, kẹo hồ lô, bánh bao hấp và đồ lưu niệm thủ công khu ngõ cổ Yên Đại Tà Nhai (烟袋斜街).</p></div>
+                  
+                </div>
+              </details>
+            
+          </div>
+        </div>
+      </div>
+    
+      <div class="timeline-row" data-search=" ăn trưa, điểm mua sắm ngọc/đá quý &amp; bữa tối 珠宝 dùng bữa trưa, tham quan cửa hàng ngọc / trang sức đá quý, dùng bữa tối trước khi ra sân bay.      ">
+        <div class="tl-time"></div>
+        <div class="tl-axis"><span class="tl-dot card-meal"></span></div>
+        <div class="tl-content">
+          <div class="seg-card card-meal">
+            <div class="seg-top">
+              <div class="seg-title-wrap">
+                <span class="seg-icon" aria-hidden="true">🍽️</span>
+                <div>
+                  <div class="seg-title">Ăn trưa, Điểm mua sắm Ngọc/Đá quý &amp; Bữa tối</div>
+                  <div class="seg-local">珠宝</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="seg-summary">Dùng bữa trưa, tham quan cửa hàng ngọc / trang sức đá quý, dùng bữa tối trước khi ra sân bay.</div>
+            
+
+            
+
+            
+
+            
+          </div>
+        </div>
+      </div>
+    
+        <div class="timeline-row timeline-transit" data-search=" ~35 km ~50 phút xe tiễn đoàn ra sân bay quốc tế thủ đô bắc kinh làm thủ tục xuất cảnh và ký gửi hành lý tại nhà ga t3">
+          <div class="tl-time"></div>
+          <div class="tl-axis"><span class="tl-dot-transit"></span></div>
+          <div class="tl-content">
+            <div class="transit-pill">
+              <div class="transit-main">🚌 ~35 km · ~50 phút · Xe tiễn đoàn ra Sân bay Quốc tế Thủ đô Bắc Kinh</div>
+              <div class="transit-wc">🚻 Làm thủ tục xuất cảnh và ký gửi hành lý tại nhà ga T3</div>
+            </div>
+          </div>
+        </div>
+      
+      <div class="timeline-row" data-search="23:55 chuyến bay ca883 (bắc kinh → hà nội)  cất cánh 23:55 ngày 06/12 – hạ cánh 03:15+1 rạng sáng 07/12 tại nội bài. kết thúc chương trình.    hộ chiếu gốc an ninh chặt  ">
+        <div class="tl-time">23:55</div>
+        <div class="tl-axis"><span class="tl-dot card-flight"></span></div>
+        <div class="tl-content">
+          <div class="seg-card card-flight">
+            <div class="seg-top">
+              <div class="seg-title-wrap">
+                <span class="seg-icon" aria-hidden="true">✈️</span>
+                <div>
+                  <div class="seg-title">Chuyến bay CA883 (Bắc Kinh → Hà Nội)</div>
+                  
+                </div>
+              </div>
+            </div>
+
+            <div class="seg-summary">Cất cánh 23:55 ngày 06/12 – Hạ cánh 03:15+1 rạng sáng 07/12 tại Nội Bài. Kết thúc chương trình.</div>
+            
+
+            
+
+            <div class="seg-badges"><span class="badge badge-danger">Hộ chiếu gốc</span><span class="badge badge-danger">An ninh chặt</span></div>
+
+            
+              <details class="seg-details">
+                <summary class="seg-details-btn">Chi tiết & Lưu ý ▾</summary>
+                <div class="seg-details-body">
+                  
+                  <div class="sheet-section"><div class="sheet-danger"><strong>⚠️ An ninh & Giấy tờ:</strong> Sạc dự phòng chuẩn 3C để xách tay, không để chất lỏng &gt; 100ml trong hành lý xách tay, không mang hoa quả/thịt.</div></div>
+                  
+                  
+                  
+                  
+                </div>
+              </details>
+            
+          </div>
+        </div>
+      </div>
+    
+        </div>
+
+        <div class="guest-note-box no-print">
+          <label class="guest-note-label" for="guest-note-3">📝 Ghi chú riêng của bạn (chỉ lưu trên máy bạn):</label>
+          <textarea id="guest-note-3" class="guest-note-input" rows="2" placeholder="VD: Số phòng khách sạn, món quà cần mua..." oninput="saveGuestNote(3, this.value)"></textarea>
+        </div>
+
+        
+      <div class="thank-card">
+        <div class="thank-title">🌟 Cảm ơn Quý khách đã đồng hành!</div>
+        <p class="thank-desc">CÔNG TY CỔ PHẦN DU LỊCH NICOTEX kính chúc Quý khách có một chuyến du lịch vui vẻ, may mắn!</p>
+        
+          <div class="next-tours">
+            <div class="next-tours-label">Gợi ý hành trình tiếp theo:</div>
+            <div class="next-tours-list">
+              <span class="next-tour-chip">✈️ Thượng Hải – Hàng Châu – Ô Trấn</span><span class="next-tour-chip">✈️ Trương Gia Giới – Phượng Hoàng Cổ Trấn</span><span class="next-tour-chip">✈️ Côn Minh – Đại Lý – Lệ Giang</span>
+            </div>
+          </div>
+        
+      </div>
+    
+      </section>
+    
+        <footer class="page-footer">Lưu ý: Thứ tự các điểm tham quan có thể thay đổi linh hoạt theo tình hình thực tế (thời tiết, giao thông, giờ mở cửa) nhưng vẫn đảm bảo đầy đủ các điểm trong chương trình.</footer>
+      </div>
+    </div>
+  </main>
+
+  
+    <div class="fab-group no-print">
+      <a class="fab-zalo" href="https://zalo.me/0962925911" target="_blank" rel="noopener">💬 Zalo HDV</a>
+      <a class="fab-call" href="tel:0962925911">📞 Gọi Hoàng Mạnh</a>
+    </div>
+  
+
+  <script>
+    const TOUR_DATA = {"tourId":"ha-noi-bac-kinh-ha-noi_2026-12-03","title":"Hà Nội – Bắc Kinh – Hà Nội","departureDate":"2026-12-03","currencyRate":4000,"timezoneOffset":8,"days":[{"code":"D1","title":"Hà Nội – Bắc Kinh (03/12/2026)","items":[{"type":"flight","time":"13:30","title":"Chuyến bay CA742 (Hà Nội → Bắc Kinh)","localName":"","summary":"13:30 – 18:15 (giờ địa phương). Tập trung 08:00 sáng tại Xã Hồng Hưng, Gia Lộc, Hải Dương (đ/c cũ) để di chuyển ra sân bay.","description":"","photoTip":"","fallbackNote":"","securityNote":"Mang đúng Hộ chiếu gốc đã scan làm visa. Sạc dự phòng chuẩn 3C (CCC) để xách tay. Ký gửi tối đa 23kg/1 kiện, xách tay tối đa 5kg.","snacks":"","closingTime":"","distance":"","duration":"","address":"","localAddress":"","tags":["Hộ chiếu gốc","An ninh chặt"]},{"type":"transit","time":"","title":"","localName":"","summary":"","description":"","photoTip":"","fallbackNote":"","securityNote":"","snacks":"","closingTime":"","distance":"~30 km","duration":"~45 phút","address":"","localAddress":"","tags":[]},{"type":"sight","time":"","title":"Phố đi bộ Vương Phủ Tỉnh","localName":"王府井步行街","summary":"Tự do dạo phố thương mại sầm uất bậc nhất Bắc Kinh.","description":"Phố đi bộ Vương Phủ Tỉnh là trung tâm mua sắm, ẩm thực đêm nổi tiếng với nhiều cửa hàng lâu đời và khu phố ăn vặt sầm uất.","photoTip":"Bảng hiệu đèn neon rực rỡ đầu phố đi bộ, tòa nhà bách hóa Bắc Kinh và khu tiểu thực phố đêm.","fallbackNote":"Nếu không kịp giờ sẽ bố trí sang ngày hôm sau.","securityNote":"","snacks":"Kẹo hồ lô (冰糖葫芦), sữa chua bình gốm Bắc Kinh (老北京酸奶), bánh đậu xanh cuộn Lữ Đả Cổn (驴打滚), thịt cừu xiên nướng.","closingTime":"Các trung tâm thương mại thường đóng cửa khoảng 21:30 – 22:00","distance":"","duration":"","address":"","localAddress":"","tags":["Phương án dự phòng"]},{"type":"meal_shop","time":"","title":"Bữa tối & Về khách sạn","localName":"","summary":"Dùng bữa tối tại nhà hàng địa phương, sau đó về khách sạn nhận phòng nghỉ ngơi.","description":"","photoTip":"","fallbackNote":"","securityNote":"","snacks":"","closingTime":"","distance":"","duration":"","address":"","localAddress":"","tags":[]},{"type":"hotel","time":"","title":"Nhận phòng Khách sạn Kinh Thượng Quốc Tế","localName":"京上国际酒店","summary":"Kiểm tra phòng & đồ đạc khi nhận phòng; giữ danh thiếp khách sạn khi ra ngoài.","description":"","photoTip":"","fallbackNote":"","securityNote":"","snacks":"","closingTime":"","distance":"","duration":"","address":"Số 15 đường Hoàn Khoa Trung, quận Thông Châu, Bắc Kinh","localAddress":"京上国际酒店 - 北京市通州区环科中路15号院","tags":[]}]},{"code":"D2","title":"Bắc Kinh – Vạn Lý Trường Thành (04/12/2026)","items":[{"type":"transit","time":"","title":"","localName":"","summary":"","description":"","photoTip":"","fallbackNote":"","securityNote":"","snacks":"","closingTime":"","distance":"~60 km","duration":"~1h15 – 1h30","address":"","localAddress":"","tags":[]},{"type":"sight","time":"","title":"Vạn Lý Trường Thành – Cư Dung Quan","localName":"居庸关长城","summary":"Chinh phục một trong những cửa ải hiểm yếu và hùng vĩ nhất của Trường Thành.","description":"Cư Dung Quan nằm trong thung lũng núi non trùng điệp phía Tây Bắc Bắc Kinh, nổi tiếng với địa thế hiểm trở và các đoạn tường thành dốc ấn tượng.","photoTip":"Đứng từ các vọng lâu trên cao chụp ngược xuống thung lũng núi để lấy toàn cảnh tường thành uốn lượn, và cổng thành Vân Đài (云台).","fallbackNote":"","securityNote":"Bậc đá cao và dốc, gió rất lạnh — mặc áo giữ nhiệt + áo phao, đi giày đế bằng/đế thấp bám tốt.","snacks":"Mang theo trà/nước ấm giữ nhiệt, sô-cô-la hoặc bánh ngọt ăn nhẹ lấy sức trước khi leo bậc đá.","closingTime":"","distance":"","duration":"","address":"","localAddress":"","tags":["Đi bộ nhiều"]},{"type":"meal_shop","time":"","title":"Ăn trưa & Điểm mua sắm: Cao su thiên nhiên · Trà","localName":"乳胶 · 茶叶","summary":"Dùng bữa trưa nhà hàng; tham quan cửa hàng sản phẩm cao su thiên nhiên và cửa hàng trà.","description":"","photoTip":"","fallbackNote":"","securityNote":"","snacks":"","closingTime":"","distance":"","duration":"","address":"","localAddress":"","tags":[]},{"type":"transit","time":"","title":"","localName":"","summary":"","description":"","photoTip":"","fallbackNote":"","securityNote":"","snacks":"","closingTime":"","distance":"~35 km","duration":"~45 phút","address":"","localAddress":"","tags":[]},{"type":"sight","time":"","title":"Trường Lăng","localName":"长陵","summary":"Lăng mộ lớn và nguyên vẹn nhất trong quần thể lăng tẩm triều Minh.","description":"Trường Lăng là nơi an nghỉ của Hoàng đế Minh Thành Tổ (Chu Đệ), nổi bật với điện Lăng Ân bằng gỗ quý khổng lồ.","photoTip":"Cổng đỏ Lăng Ân Môn, hàng cột gỗ kim ty nam mộc khổng lồ bên trong Điện Lăng Ân và sân gạch cổ rợp bóng thông.","fallbackNote":"","securityNote":"","snacks":"","closingTime":"","distance":"","duration":"","address":"","localAddress":"","tags":[]},{"type":"transit","time":"","title":"","localName":"","summary":"","description":"","photoTip":"","fallbackNote":"","securityNote":"","snacks":"","closingTime":"","distance":"~45 km","duration":"~1 tiếng","address":"","localAddress":"","tags":[]},{"type":"sight","time":"","title":"Tham quan bên ngoài Sân vận động Tổ Chim","localName":"鸟巢","summary":"Biểu tượng kiến trúc hiện đại của Thế vận hội Bắc Kinh 2008.","description":"","photoTip":"Quảng trường phía Nam lấy trọn kết cấu thép đan xen; chụp cùng Thủy Lập Phương (水立方) phát sáng xanh ngay kế bên nếu trời chạng vạng.","fallbackNote":"","securityNote":"","snacks":"","closingTime":"","distance":"","duration":"","address":"","localAddress":"","tags":[]},{"type":"meal_shop","time":"","title":"Bữa tối & Nghỉ đêm tại Bắc Kinh","localName":"","summary":"Ăn tối tại nhà hàng địa phương, về khách sạn nghỉ ngơi.","description":"","photoTip":"","fallbackNote":"","securityNote":"","snacks":"","closingTime":"","distance":"","duration":"","address":"","localAddress":"","tags":[]},{"type":"hotel","time":"","title":"Nghỉ đêm tại Khách sạn Kinh Thượng Quốc Tế","localName":"京上国际酒店","summary":"","description":"","photoTip":"","fallbackNote":"","securityNote":"","snacks":"","closingTime":"","distance":"","duration":"","address":"Số 15 đường Hoàn Khoa Trung, quận Thông Châu, Bắc Kinh","localAddress":"京上国际酒店 - 北京市通州区环科中路15号院","tags":[]}]},{"code":"D3","title":"Bắc Kinh – Hoàng Thành & Di Hòa Viên (05/12/2026)","items":[{"type":"sight","time":"","title":"Quảng trường Thiên An Môn","localName":"天安门广场","summary":"Quảng trường trung tâm rộng lớn bậc nhất thế giới.","description":"","photoTip":"Chụp toàn cảnh lầu thành Thiên An Môn màu đỏ son hướng từ phía nam đại lộ Trường An và Bia Kỷ niệm Anh hùng Nhân dân.","fallbackNote":"","securityNote":"BẮT BUỘC mang Hộ chiếu gốc. Kiểm tra an ninh nghiêm ngặt, không mang bật lửa, dao kéo, chất lỏng dễ cháy.","snacks":"","closingTime":"","distance":"","duration":"","address":"","localAddress":"","tags":["Hộ chiếu gốc","An ninh chặt","Đi bộ nhiều"]},{"type":"sight","time":"","title":"Cố Cung / Tử Cấm Thành (hoặc Thiên Đàn)","localName":"故宫 / 天坛","summary":"Quần thể hoàng cung triều Minh – Thanh lớn nhất thế giới.","description":"Tử Cấm Thành gồm hàng trăm cung điện mái ngói lưu ly vàng rực rỡ, là trung tâm quyền lực suốt gần 500 năm lịch sử Trung Hoa.","photoTip":"Trục chính Điện Thái Hòa (太和殿), bức tường đỏ Ngọ Môn (午门) và tháp canh góc thành (角楼) soi bóng hào nước (hoặc Điện Kỳ Niên Đàn mái xanh nếu đi Thiên Đàn).","fallbackNote":"Lưu ý: Nếu không đặt được vé Cố Cung sẽ đổi sang tham quan Thiên Đàn (Temple of Heaven).","securityNote":"","snacks":"Kem hình kiến trúc Cố Cung (故宫雪糕) bán trong khuôn viên — vừa ăn vừa check-in rất đẹp.","closingTime":"Đóng cửa thứ Hai hàng tuần; ngưng nhận khách buổi chiều sớm","distance":"","duration":"","address":"","localAddress":"","tags":["Hộ chiếu gốc","Phương án dự phòng","Đi bộ nhiều"]},{"type":"meal_shop","time":"","title":"Bữa trưa & Điểm mua sắm: Đồng Nhân Đường","localName":"同仁堂","summary":"Ăn trưa, tham quan cửa hàng thuốc Đông y Hoàng gia lâu đời Đồng Nhân Đường.","description":"","photoTip":"","fallbackNote":"","securityNote":"","snacks":"","closingTime":"","distance":"","duration":"","address":"","localAddress":"","tags":[]},{"type":"transit","time":"","title":"","localName":"","summary":"","description":"","photoTip":"","fallbackNote":"","securityNote":"","snacks":"","closingTime":"","distance":"~20 km","duration":"~40 phút","address":"","localAddress":"","tags":[]},{"type":"sight","time":"","title":"Di Hòa Viên","localName":"颐和园","summary":"Hoa viên hoàng gia nổi tiếng với Hồ Côn Minh và Hành lang dài.","description":"Nơi nghỉ mát của Từ Hy Thái Hậu, kết hợp hài hòa giữa hồ nước rộng lớn, núi Vạn Thọ và kiến trúc cung đình tinh xảo.","photoTip":"Cầu Thập Thất Khổng (十七孔桥) bắc qua Hồ Côn Minh, Thuyền đá Thanh Yến Phảng (清晏舫) và Hành lang dài (长廊) vẽ tranh cổ.","fallbackNote":"","securityNote":"","snacks":"","closingTime":"","distance":"","duration":"","address":"","localAddress":"","tags":["Đi bộ nhiều"]},{"type":"hotel","time":"","title":"Nghỉ đêm tại Khách sạn Kinh Thượng Quốc Tế","localName":"京上国际酒店","summary":"","description":"","photoTip":"","fallbackNote":"","securityNote":"","snacks":"","closingTime":"","distance":"","duration":"","address":"Số 15 đường Hoàn Khoa Trung, quận Thông Châu, Bắc Kinh","localAddress":"京上国际酒店 - 北京市通州区环科中路15号院","tags":[]}]},{"code":"D4","title":"Bắc Kinh – Hà Nội (06/12 – Rạng sáng 07/12/2026)","items":[{"type":"sight","time":"","title":"Công viên Bắc Hải","localName":"北海公园","summary":"Công viên hoàng gia cổ kính với Bạch Tháp nổi bật trên đảo Quỳnh Hoa.","description":"","photoTip":"Bạch Tháp trắng nổi bật trên đảo Quỳnh Hoa nhìn từ cầu đá Vĩnh An, và Bức tường Cửu Long (九龙壁).","fallbackNote":"","securityNote":"","snacks":"","closingTime":"","distance":"","duration":"","address":"","localAddress":"","tags":[]},{"type":"sight","time":"","title":"Thập Sát Hải","localName":"什刹海","summary":"Dạo quanh khu hồ và ngõ cổ (Hutong) mang đậm nét Bắc Kinh xưa.","description":"","photoTip":"Cầu Ngân Đĩnh (银锭桥) ngắm mặt hồ yên bình với dãy núi Tây Sơn phía xa, và các ngõ cổ Hutong đèn lồng đỏ.","fallbackNote":"","securityNote":"","snacks":"Trà nóng quán ven hồ, kẹo hồ lô, bánh bao hấp và đồ lưu niệm thủ công khu ngõ cổ Yên Đại Tà Nhai (烟袋斜街).","closingTime":"","distance":"","duration":"","address":"","localAddress":"","tags":[]},{"type":"meal_shop","time":"","title":"Ăn trưa, Điểm mua sắm Ngọc/Đá quý & Bữa tối","localName":"珠宝","summary":"Dùng bữa trưa, tham quan cửa hàng ngọc / trang sức đá quý, dùng bữa tối trước khi ra sân bay.","description":"","photoTip":"","fallbackNote":"","securityNote":"","snacks":"","closingTime":"","distance":"","duration":"","address":"","localAddress":"","tags":[]},{"type":"transit","time":"","title":"","localName":"","summary":"","description":"","photoTip":"","fallbackNote":"","securityNote":"","snacks":"","closingTime":"","distance":"~35 km","duration":"~50 phút","address":"","localAddress":"","tags":[]},{"type":"flight","time":"23:55","title":"Chuyến bay CA883 (Bắc Kinh → Hà Nội)","localName":"","summary":"Cất cánh 23:55 ngày 06/12 – Hạ cánh 03:15+1 rạng sáng 07/12 tại Nội Bài. Kết thúc chương trình.","description":"","photoTip":"","fallbackNote":"","securityNote":"Sạc dự phòng chuẩn 3C để xách tay, không để chất lỏng > 100ml trong hành lý xách tay, không mang hoa quả/thịt.","snacks":"","closingTime":"","distance":"","duration":"","address":"","localAddress":"","tags":["Hộ chiếu gốc","An ninh chặt"]}]}]};
+    const STORAGE_KEY = "tour_client_" + TOUR_DATA.tourId;
+
+    function loadState() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); }
+      catch (e) { return {}; }
+    }
+    function saveState(st) {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(st)); } catch (e) {}
+    }
+
+    let currentTab = 0;
+    let showAll = false;
+
+    function selectTab(target) {
+      currentTab = target;
+      if (showAll) {
+        showAll = false;
+        document.body.classList.remove("show-all");
+        document.getElementById("btn-view-mode").classList.remove("active");
+      }
+      document.querySelectorAll(".day-panel").forEach(p => p.classList.remove("active"));
+      const panel = document.getElementById("day-panel-" + target);
+      if (panel) panel.classList.add("active");
+
+      document.querySelectorAll("[data-target]").forEach(btn => {
+        btn.classList.toggle("active", String(btn.getAttribute("data-target")) === String(target));
+      });
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function toggleViewMode() {
+      showAll = !showAll;
+      document.body.classList.toggle("show-all", showAll);
+      document.getElementById("btn-view-mode").classList.toggle("active", showAll);
+      if (!showAll) selectTab(currentTab);
+    }
+
+    function toggleFont() {
+      document.body.classList.toggle("large-font");
+      document.getElementById("btn-font").classList.toggle("active");
+    }
+
+    function toggleDark() {
+      document.body.classList.toggle("dark-mode");
+      document.getElementById("btn-dark").classList.toggle("active");
+    }
+
+    function filterItinerary(q) {
+      const kw = (q || "").trim().toLowerCase();
+      const ov = document.getElementById("day-panel-overview");
+      const emptyMsg = document.getElementById("search-empty-msg");
+
+      if (!kw) {
+        if (ov) ov.classList.remove("hidden-by-search");
+        if (emptyMsg) emptyMsg.style.display = "none";
+        document.querySelectorAll(".day-panel").forEach(p => p.classList.remove("hidden-by-search"));
+        document.querySelectorAll(".timeline-row").forEach(r => r.classList.remove("hidden-by-search"));
+        document.querySelectorAll(".seg-details").forEach(d => { d.open = false; });
+        if (showAll) {
+          showAll = false;
+          document.body.classList.remove("show-all");
+          document.getElementById("btn-view-mode").classList.remove("active");
+        }
+        selectTab(currentTab);
+        return;
+      }
+
+      if (!showAll) {
+        showAll = true;
+        document.body.classList.add("show-all");
+        document.getElementById("btn-view-mode").classList.add("active");
+      }
+      if (ov) ov.classList.add("hidden-by-search");
+
+      let totalMatches = 0;
+      document.querySelectorAll(".day-panel[data-day-index]").forEach(panel => {
+        if (panel.id === "day-panel-overview") return;
+        let dayMatches = 0;
+        panel.querySelectorAll(".timeline-row").forEach(row => {
+          const hay = row.getAttribute("data-search") || "";
+          const hit = hay.includes(kw);
+          row.classList.toggle("hidden-by-search", !hit);
+          const det = row.querySelector(".seg-details");
+          if (det) det.open = hit;
+          if (hit) dayMatches++;
+        });
+        panel.classList.toggle("hidden-by-search", dayMatches === 0);
+        totalMatches += dayMatches;
+      });
+
+      if (emptyMsg) emptyMsg.style.display = totalMatches === 0 ? "block" : "none";
+      const content = document.querySelector(".content-area");
+      if (content) content.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    function calcCurrency(val) {
+      const input = document.getElementById("curr-input");
+      const num = parseFloat(val) || 0;
+      if (input && String(input.value) !== String(val)) input.value = num;
+      const res = Math.round(num * (TOUR_DATA.currencyRate || 0));
+      const el = document.getElementById("curr-result");
+      if (el) el.textContent = res.toLocaleString("vi-VN") + " VNĐ";
+    }
+
+    function toggleChecklist(idx, checked) {
+      const st = loadState();
+      st.checks = st.checks || {};
+      st.checks[idx] = checked;
+      saveState(st);
+    }
+
+    function saveGuestNote(dayIdx, val) {
+      const st = loadState();
+      st.notes = st.notes || {};
+      st.notes[dayIdx] = val;
+      saveState(st);
+    }
+
+    function copyText(txt, btn) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => flashBtn(btn, "✓ Đã copy"));
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = txt;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        flashBtn(btn, "✓ Đã copy");
+      }
+    }
+
+    function flashBtn(btn, label) {
+      if (!btn) return;
+      const old = btn.textContent;
+      btn.textContent = label;
+      setTimeout(() => { btn.textContent = old; }, 1400);
+    }
+
+    function copyDaySummary(dayIdx, btn) {
+      const day = TOUR_DATA.days[dayIdx];
+      if (!day) return;
+      const lines = ["📅 " + day.code + ": " + day.title];
+      day.items.forEach(it => {
+        if (it.type === "transit") {
+          lines.push("   ↳ Di chuyển: " + [it.distance, it.duration].filter(Boolean).join(" · "));
+        } else {
+          lines.push((it.time ? it.time + " - " : "• ") + it.title + (it.localName ? " (" + it.localName + ")" : ""));
+        }
+      });
+      copyText(lines.join("\n"), btn);
+    }
+
+    // Init: Countdown, Today highlight, Restore local state
+    (function init() {
+      document.body.classList.add("js-ready");
+      const st = loadState();
+      if (st.checks) {
+        Object.keys(st.checks).forEach(k => {
+          const el = document.getElementById("chk-" + k);
+          if (el) el.checked = Boolean(st.checks[k]);
+        });
+      }
+      if (st.notes) {
+        Object.keys(st.notes).forEach(k => {
+          const el = document.getElementById("guest-note-" + k);
+          if (el) el.value = st.notes[k];
+        });
+      }
+
+      let defaultTab = 0;
+      if (TOUR_DATA.departureDate) {
+        const parts = TOUR_DATA.departureDate.split("-").map(Number);
+        if (parts.length === 3) {
+          const start = new Date(parts[0], parts[1] - 1, parts[2]);
+          const now = new Date();
+          const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+          const diffDays = Math.round((today - start) / 86400000);
+          const cd = document.getElementById("countdown-pill");
+          if (diffDays < 0) {
+            cd.textContent = "⏳ Còn " + Math.abs(diffDays) + " ngày nữa khởi hành";
+            cd.style.display = "inline-block";
+          } else if (diffDays >= 0 && diffDays < TOUR_DATA.days.length) {
+            cd.textContent = "✨ Đang diễn ra: Ngày " + (diffDays + 1) + " / " + TOUR_DATA.days.length;
+            cd.style.display = "inline-block";
+            const tb = document.getElementById("today-badge-" + diffDays);
+            if (tb) tb.style.display = "inline-block";
+            defaultTab = diffDays;
+          } else {
+            cd.textContent = "🏁 Chuyến đi đã hoàn thành";
+            cd.style.display = "inline-block";
+          }
+        }
+      }
+      selectTab(defaultTab);
+
+      if (TOUR_DATA.timezoneOffset && TOUR_DATA.timezoneOffset !== 0) {
+        const dc = document.getElementById("dual-clock-pill");
+        const fmtTime = (utcMs, offsetH) => {
+          const d = new Date(utcMs + offsetH * 3600000);
+          const hh = String(d.getUTCHours()).padStart(2, "0");
+          const mm = String(d.getUTCMinutes()).padStart(2, "0");
+          return hh + ":" + mm;
+        };
+        const renderClock = () => {
+          const nowUtc = Date.now();
+          const vn = fmtTime(nowUtc, 7);
+          const local = fmtTime(nowUtc, 7 + TOUR_DATA.timezoneOffset);
+          const sign = TOUR_DATA.timezoneOffset > 0 ? "+" + TOUR_DATA.timezoneOffset : String(TOUR_DATA.timezoneOffset);
+          dc.textContent = "🕒 Giờ VN: " + vn + " | Điểm đến (" + sign + "h): " + local;
+          dc.style.display = "inline-block";
+        };
+        renderClock();
+        setInterval(renderClock, 30000);
+      }
+    })();
+  </script>
+</body>
+</html>
