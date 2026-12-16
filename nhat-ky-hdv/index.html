@@ -8,10 +8,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Nhật ký HDV">
   <title>Nhật ký Hướng dẫn viên</title>
-  <link rel="manifest" href="./manifest.json?v=9">
+  <link rel="manifest" href="./manifest.json?v=10">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./css/styles.css?v=9">
+  <link rel="stylesheet" href="./css/styles.css?v=10">
 </head>
 <body>
   <!-- Inline SVG icon sprite (100% offline) -->
@@ -59,6 +59,8 @@
     <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></symbol>
     <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></symbol>
     <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/></symbol>
   </svg>
 
   <!-- Sticky Gathering Countdown Banner -->
@@ -73,6 +75,12 @@
       </button>
     </div>
     <div class="topbar-actions">
+      <button type="button" id="btn-undo" class="icon-btn" title="Hoàn tác (Ctrl/Cmd + Z)" aria-label="Hoàn tác" disabled>
+        <svg class="icon"><use href="#i-undo"/></svg>
+      </button>
+      <button type="button" id="btn-redo" class="icon-btn hidden" title="Làm lại (Ctrl/Cmd + Shift + Z)" aria-label="Làm lại" disabled>
+        <svg class="icon"><use href="#i-redo"/></svg>
+      </button>
       <button type="button" id="btn-sync-now" class="icon-btn sync-btn" title="Đồng bộ đám mây" aria-label="Đồng bộ đám mây">
         <svg class="icon" id="sync-icon"><use href="#i-cloud"/></svg>
         <span class="sync-dot hidden" id="sync-dot"></span>
@@ -135,14 +143,14 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- Scripts (classic defer so file:// and http(s) both work cleanly) -->
-  <script defer src="./js/helpers.js?v=9"></script>
-  <script defer src="./js/db.js?v=9"></script>
-  <script defer src="./js/state.js?v=9"></script>
-  <script defer src="./js/sync.js?v=9"></script>
-  <script defer src="./js/views-today.js?v=9"></script>
-  <script defer src="./js/views-ops.js?v=9"></script>
-  <script defer src="./js/views-vault.js?v=9"></script>
-  <script defer src="./js/modals.js?v=9"></script>
-  <script defer src="./js/main.js?v=9"></script>
+  <script defer src="./js/helpers.js?v=10"></script>
+  <script defer src="./js/db.js?v=10"></script>
+  <script defer src="./js/state.js?v=10"></script>
+  <script defer src="./js/sync.js?v=10"></script>
+  <script defer src="./js/views-today.js?v=10"></script>
+  <script defer src="./js/views-ops.js?v=10"></script>
+  <script defer src="./js/views-vault.js?v=10"></script>
+  <script defer src="./js/modals.js?v=10"></script>
+  <script defer src="./js/main.js?v=10"></script>
 </body>
 </html>

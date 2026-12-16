@@ -101,8 +101,15 @@
     const ui = NK.ui;
     const groups = tour.groups || [];
     const totalPax = NK.store.getTotalPax(tour);
-    const boardedPax = groups.filter((g) => g.boarded).reduce((s, g) => s + (Number(g.pax) || 0), 0);
-    const boardedGroups = groups.filter((g) => g.boarded).length;
+    const splitPax = NK.store.getSplitPax(tour);
+    const activePax = NK.store.getActivePax(tour);
+    const mode = ui.groupCheckMode || "board";
+    const boardedPax = groups.filter((g) => g.boarded && !g.splitOff).reduce((s, g) => s + (Number(g.pax) || 0), 0);
+    const boardedGroups = groups.filter((g) => g.boarded && !g.splitOff).length;
+    const activeGroups = groups.filter((g) => !g.splitOff).length;
+    const roomCardGroups = groups.filter((g) => g.roomCardDone).length;
+    const passportGroups = groups.filter((g) => g.passportHeld).length;
+    const passportPax = groups.filter((g) => g.passportHeld).reduce((s, g) => s + (Number(g.pax) || 0), 0);
     const visibleGroups = ui.specialGuestsOnly ? groups.filter((g) => g.note && g.note.trim()) : groups;
     const eq = tour.equipment || { label: "Tai nghe thuyết minh", issued: 0, returned: 0 };
 
@@ -121,41 +128,67 @@
 
         <div class="divider"></div>
 
-        <!-- Mode toggles -->
-        <div class="btn-row" style="justify-content:space-between;">
-          <div class="btn-row">
-            <button type="button" class="btn btn-sm ${ui.headcountByGroup ? "btn-primary" : ""}" data-action="toggle-board-mode">
-              ${icon("i-check", "icon-sm")} Điểm danh lên xe: ${boardedPax}/${totalPax} khách (${boardedGroups}/${groups.length} nhóm)
-            </button>
-            <button type="button" class="btn btn-sm" data-action="reset-boarding">Bỏ tick hết</button>
+        <!-- Check mode selector (#15, #49, #79) -->
+        <div class="btn-row" style="justify-content:space-between;margin-bottom:8px;gap:6px;">
+          <div class="chip-group">
+            <button type="button" class="chip ${mode === "board" ? "selected" : ""}" data-action="set-group-check-mode" data-mode="board">Lên xe (${boardedPax}/${activePax})</button>
+            <button type="button" class="chip ${mode === "roomCard" ? "selected" : ""}" data-action="set-group-check-mode" data-mode="roomCard">Thẻ phòng (${roomCardGroups}/${groups.length})</button>
+            <button type="button" class="chip ${mode === "passport" ? "selected" : ""}" data-action="set-group-check-mode" data-mode="passport">Hộ chiếu (${passportGroups}/${groups.length})</button>
           </div>
           <button type="button" class="btn btn-xs ${ui.specialGuestsOnly ? "btn-primary" : ""}" data-action="toggle-special-guests">
             Chỉ xem lưu ý đặc biệt
           </button>
         </div>
 
+        <!-- Active mode summary & reset -->
+        <div class="btn-row" style="justify-content:space-between;gap:6px;">
+          <div class="btn-row" style="gap:6px;">
+            ${mode === "board" ? `
+              <button type="button" class="btn btn-xs ${ui.headcountByGroup ? "btn-primary" : ""}" data-action="toggle-board-mode" title="Đồng bộ số khách ở tab Hôm nay theo tick nhóm">
+                ${icon("i-check", "icon-sm")} Lên xe: ${boardedPax}/${activePax} kh (${boardedGroups}/${activeGroups} nhóm)${splitPax ? ` · +${splitPax} tách đoàn` : ""}
+              </button>
+            ` : mode === "roomCard" ? `
+              <span class="badge ${groups.length && roomCardGroups === groups.length ? "badge-success" : ""}">Thẻ phòng: ${roomCardGroups}/${groups.length} nhóm đã nhận/trả</span>
+            ` : `
+              <span class="badge ${passportGroups > 0 ? "badge-warn" : "badge-success"}">${passportGroups > 0 ? `Đang giữ HC: ${passportGroups} nhóm (${passportPax} kh)` : "Đã trả hết hộ chiếu"}</span>
+            `}
+            <button type="button" class="btn btn-xs" data-action="reset-boarding">Bỏ tick hết</button>
+            ${mode === "board" && splitPax > 0 ? `<button type="button" class="btn btn-xs btn-soft" data-action="clear-all-split">Bỏ tách đoàn</button>` : ""}
+          </div>
+        </div>
+
         <div style="margin-top:8px;">
-          ${visibleGroups.length ? visibleGroups.map((g) => `
-            <div class="group-row">
+          ${visibleGroups.length ? visibleGroups.map((g) => {
+            const isChecked = mode === "roomCard" ? Boolean(g.roomCardDone) : mode === "passport" ? Boolean(g.passportHeld) : Boolean(g.boarded);
+            const isSplit = Boolean(g.splitOff);
+            const chkTitle = mode === "roomCard" ? "Tick đã nhận/trả thẻ phòng" : mode === "passport" ? "Tick đang giữ hộ chiếu" : "Tick đã lên xe";
+            return `
+            <div class="group-row" style="${mode === "board" && isSplit ? "opacity:0.62;" : ""}">
               <div class="group-row-main">
-                <input type="checkbox" class="check-box" ${g.boarded ? "checked" : ""} data-action="toggle-group-boarded" data-id="${esc(g.id)}" title="Tick đã lên xe">
-                <input type="text" class="input input-sm fw-600" style="flex:1;min-width:130px;" value="${esc(g.name)}" placeholder="Tên nhóm (VD: Anh Tuấn)" data-action="update-group-field" data-id="${esc(g.id)}" data-field="name">
+                <input type="checkbox" class="check-box" ${isChecked ? "checked" : ""} ${mode === "board" && isSplit ? "disabled" : ""} data-action="toggle-group-boarded" data-id="${esc(g.id)}" title="${chkTitle}">
+                <input type="text" class="input input-sm fw-600" style="flex:1;min-width:115px;" value="${esc(g.name)}" placeholder="Tên nhóm (VD: Anh Tuấn)" data-action="update-group-field" data-id="${esc(g.id)}" data-field="name">
                 <div style="display:flex;align-items:center;gap:4px;">
-                  <input type="number" class="input input-sm num" style="width:66px;text-align:center;" min="0" value="${Number(g.pax) || 0}" data-action="update-group-field" data-id="${esc(g.id)}" data-field="pax" aria-label="Số khách">
-                  <span class="text-xs muted">khách</span>
+                  <input type="number" class="input input-sm num" style="width:58px;text-align:center;" min="0" value="${Number(g.pax) || 0}" data-action="update-group-field" data-id="${esc(g.id)}" data-field="pax" aria-label="Số khách">
+                  <span class="text-xs muted">kh</span>
                 </div>
-                <input type="text" class="input input-sm" style="width:120px;" value="${esc(g.rooms || "")}" placeholder="Số phòng" data-action="update-group-field" data-id="${esc(g.id)}" data-field="rooms" aria-label="Số phòng">
+                <input type="text" class="input input-sm" style="width:96px;" value="${esc(g.rooms || "")}" placeholder="Phòng" data-action="update-group-field" data-id="${esc(g.id)}" data-field="rooms" aria-label="Số phòng">
+                <button type="button" class="btn btn-xs ${isSplit ? "btn-primary" : "btn-ghost muted"}" data-action="toggle-group-split" data-id="${esc(g.id)}" title="Đánh dấu tách đoàn / nghỉ ở KS (tự trừ khỏi sĩ số lên xe)">${isSplit ? "Tách đoàn" : "Tách"}</button>
                 <button type="button" class="btn btn-xs btn-ghost muted" data-action="delete-group" data-id="${esc(g.id)}" title="Xóa nhóm">×</button>
               </div>
-              <div class="grid-2" style="padding-left:30px;">
-                <input type="text" class="input input-sm" value="${esc(g.note || "")}" placeholder="Lưu ý đặc biệt (ăn chay, say xe, xe lăn...)" data-action="update-group-field" data-id="${esc(g.id)}" data-field="note">
+              <div class="grid-3" style="padding-left:30px;gap:6px;">
+                <input type="text" class="input input-sm" value="${esc(g.note || "")}" placeholder="Lưu ý (ăn chay, say xe...)" data-action="update-group-field" data-id="${esc(g.id)}" data-field="note">
+                <div class="input-group" style="gap:4px;">
+                  <input type="text" class="input input-sm" value="${esc(g.visaSeq || "")}" placeholder="STT visa" data-action="update-group-field" data-id="${esc(g.id)}" data-field="visaSeq" aria-label="STT visa đoàn">
+                  <input type="text" class="input input-sm" value="${esc(g.tableNo || "")}" placeholder="Bàn ăn" data-action="update-group-field" data-id="${esc(g.id)}" data-field="tableNo" aria-label="Bàn ăn">
+                </div>
                 <div class="input-group">
-                  <input type="tel" class="input input-sm" value="${esc(g.phone || "")}" placeholder="SĐT đại diện nhóm" data-action="update-group-field" data-id="${esc(g.id)}" data-field="phone">
+                  <input type="tel" class="input input-sm" value="${esc(g.phone || "")}" placeholder="SĐT đại diện" data-action="update-group-field" data-id="${esc(g.id)}" data-field="phone">
                   ${g.phone ? `<a class="btn btn-sm" href="tel:${esc(g.phone.replace(/\s+/g, ""))}" title="Gọi đại diện">${icon("i-phone", "icon-sm")}</a>` : ""}
                 </div>
               </div>
             </div>
-          `).join("") : `<p class="text-sm muted" style="margin:10px 0;">${ui.specialGuestsOnly ? "Không có nhóm nào ghi chú lưu ý đặc biệt." : "Chưa có nhóm nào. Nhập số nhóm ở trên để tạo nhanh."}</p>`}
+          `;
+          }).join("") : `<p class="text-sm muted" style="margin:10px 0;">${ui.specialGuestsOnly ? "Không có nhóm nào ghi chú lưu ý đặc biệt." : "Chưa có nhóm nào. Nhập số nhóm ở trên để tạo nhanh."}</p>`}
         </div>
       </section>
 
@@ -353,6 +386,39 @@
           `;
         }).join("") : `<p class="text-sm muted" style="margin:0;">Chưa có Option Tour nào (VD: Show diễn buổi tối, du thuyền, cáp treo mua thêm...).</p>`}
       </section>
+
+      ${groups.length ? (() => {
+        const cols = NK.store.getGroupCollections(tour);
+        const dueCount = cols.filter((c) => c.hasDue).length;
+        return `
+          <details class="fold" ${dueCount > 0 ? "" : ""}>
+            <summary>
+              <span><strong>${icon("i-wallet", "icon-sm")} Tổng thu gọn 1 lần theo nhóm</strong> <span class="text-xs muted">· Tip + Option + Ứng hộ (${dueCount}/${groups.length} nhóm còn cần thu)</span></span>
+            </summary>
+            <div class="fold-body" style="padding-top:8px;">
+              ${cols.map((c) => `
+                <div class="contact-row">
+                  <div style="min-width:0;flex:1;">
+                    <div class="fw-600 text-sm">${esc(c.group.name)} <span class="text-xs muted">(${Number(c.group.pax) || 0} kh)</span></div>
+                    ${c.hasDue
+                      ? `<div class="text-xs muted" style="margin-top:2px;">${esc(c.items.join(" · "))}</div>`
+                      : `<div class="text-xs" style="color:var(--success);margin-top:2px;">Đã thu đủ tất cả khoản.</div>`}
+                  </div>
+                  ${c.hasDue ? `
+                    <div class="btn-row" style="gap:5px;flex-shrink:0;">
+                      <div style="text-align:right;">
+                        <div class="fw-700 text-sm num">${esc(NK.store.formatCurMap(c.dueByCur))}</div>
+                        ${c.dueVnd > 0 ? `<div class="text-xs muted num">≈ ${fmtMoney(c.dueVnd, "VND")}</div>` : ""}
+                      </div>
+                      <button type="button" class="btn btn-xs" data-action="copy-group-due" data-id="${esc(c.group.id)}" title="Copy báo trưởng nhóm">${icon("i-copy", "icon-sm")}</button>
+                    </div>
+                  ` : `<span class="badge badge-success">Đủ</span>`}
+                </div>
+              `).join("")}
+            </div>
+          </details>
+        `;
+      })() : ""}
     `;
   }
 
@@ -390,8 +456,18 @@
     const curOpts = allCurrencies.map((c) => `<option value="${esc(c)}" ${c === pf ? "selected" : ""}>${esc(c)}</option>`).join("");
 
     // Filter expenses
-    const expenses = (f.expenses || []).filter((e) => {
-      if (ui.expenseFilter !== "all" && e.category !== ui.expenseFilter) return false;
+    const allExpenses = f.expenses || [];
+    const receiptCount = allExpenses.filter((e) => e && e.photoId).length;
+    const advancePendingCount = allExpenses.filter((e) => e && e.isAdvance && !e.advanceSettled).length;
+    const groups = tour.groups || [];
+    const expenses = allExpenses.filter((e) => {
+      if (ui.expenseFilter === "photos") {
+        if (!e.photoId) return false;
+      } else if (ui.expenseFilter === "advance") {
+        if (!e.isAdvance) return false;
+      } else if (ui.expenseFilter !== "all" && (e.isAdvance || e.category !== ui.expenseFilter)) {
+        return false;
+      }
       if (ui.expenseDayFilter === "active" && e.dayIndex !== tour.activeDayIndex) return false;
       return true;
     }).slice().sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
@@ -417,9 +493,12 @@
       <section class="card">
         <div class="card-header">
           <h2 class="card-title">${icon("i-wallet", "icon-sm")} Sổ chi tiêu &amp; Lãi/Lỗ tour</h2>
-          <button type="button" class="btn btn-xs ${f.settled ? "btn-success" : ""}" data-action="toggle-settled">
-            ${f.settled ? `${icon("i-check", "icon-sm")} Đã quyết toán` : "Chưa quyết toán"}
-          </button>
+          <div class="btn-row" style="gap:5px;">
+            <button type="button" class="btn btn-xs" data-action="export-expenses-csv" title="Xuất file Excel / CSV">${icon("i-download", "icon-sm")} CSV</button>
+            <button type="button" class="btn btn-xs ${f.settled ? "btn-success" : ""}" data-action="toggle-settled">
+              ${f.settled ? `${icon("i-check", "icon-sm")} Đã quyết toán` : "Chưa quyết toán"}
+            </button>
+          </div>
         </div>
 
         <div class="grid-3">
@@ -431,12 +510,12 @@
           <div class="stat-box">
             <div class="stat-label">Tổng Chi Đoàn / Cá nhân</div>
             <div class="stat-value">${fmtMoney(fin.tourOutVnd + fin.personalOutVnd, "VND")}</div>
-            <div class="stat-sub">Đoàn: ${fmtMoney(fin.tourOutVnd, "VND")} · Cá nhân: ${fmtMoney(fin.personalOutVnd, "VND")}</div>
+            <div class="stat-sub">Đoàn: ${fmtMoney(fin.tourOutVnd, "VND")} · Cá nhân: ${fmtMoney(fin.personalOutVnd, "VND")}${fin.digitalOutVnd > 0 ? ` · Ví ĐT/Thẻ: ${fmtMoney(fin.digitalOutVnd, "VND")}` : ""}${fin.advancePendingVnd > 0 ? ` · Ứng hộ chờ thu: ${fmtMoney(fin.advancePendingVnd, "VND")}` : ""}</div>
           </div>
           <div class="stat-box">
             <div class="stat-label">Dự kiến tiền mặt còn</div>
             <div class="stat-value">${fmtMoney(fin.expectedEndVnd, "VND")}</div>
-            <div class="stat-sub">${fin.bagCurrencies.map((c) => `${c}: ${NK.h.fmtNum(fin.perCurrencyCash[c].expected)}`).join(" · ")}</div>
+            <div class="stat-sub">${fin.bagCurrencies.map((c) => `${c}: ${NK.h.fmtNum(fin.perCurrencyCash[c].expected)}`).join(" · ")}${fin.digitalOutVnd > 0 ? " · (chỉ tính tiền mặt)" : ""}</div>
           </div>
         </div>
 
@@ -486,7 +565,10 @@
             </div>
 
             <div class="divider"></div>
-            <div class="fw-700 text-sm" style="margin-bottom:6px;">Thu nhập của riêng bạn trong tour (VND — để tính Lãi/Lỗ)</div>
+            <div class="btn-row" style="justify-content:space-between;margin-bottom:6px;gap:6px;">
+              <div class="fw-700 text-sm">Thu nhập của riêng bạn trong tour (VND — để tính Lãi/Lỗ)</div>
+              <button type="button" class="btn btn-xs btn-soft" data-action="pull-tip-option-income" title="Tự quy đổi Tip còn lại & chênh lệch Option sang VND">Lấy từ bảng Tip &amp; Option</button>
+            </div>
             <div class="grid-3">
               <div class="field">
                 <label>Công dẫn đoàn (₫)</label>
@@ -531,10 +613,16 @@
           <h3 class="card-title">${icon("i-plus", "icon-sm")} Ghi nhanh khoản thu / chi</h3>
         </div>
 
-        <div class="chip-group" style="margin-bottom:10px;">
-          <button type="button" class="chip ${ui.expenseCat === "tour" ? "selected" : ""}" data-action="set-expense-cat" data-cat="tour">Chi cho Đoàn</button>
-          <button type="button" class="chip ${ui.expenseCat === "personal" ? "selected" : ""}" data-action="set-expense-cat" data-cat="personal">Chi Cá nhân</button>
-          <button type="button" class="chip ${ui.expenseCat === "income" ? "selected-success" : ""}" data-action="set-expense-cat" data-cat="income">Khoản Thu</button>
+        <div class="btn-row" style="justify-content:space-between;margin-bottom:10px;gap:6px;">
+          <div class="chip-group">
+            <button type="button" class="chip ${ui.expenseCat === "tour" ? "selected" : ""}" data-action="set-expense-cat" data-cat="tour">Chi cho Đoàn</button>
+            <button type="button" class="chip ${ui.expenseCat === "personal" ? "selected" : ""}" data-action="set-expense-cat" data-cat="personal">Chi Cá nhân</button>
+            <button type="button" class="chip ${ui.expenseCat === "income" ? "selected-success" : ""}" data-action="set-expense-cat" data-cat="income">Khoản Thu</button>
+          </div>
+          <div class="chip-group">
+            <button type="button" class="chip ${ui.expensePayMethod !== "digital" ? "selected" : ""}" style="font-size:11.5px;padding:3px 9px;" data-action="set-expense-pay" data-val="cash">Tiền mặt</button>
+            <button type="button" class="chip ${ui.expensePayMethod === "digital" ? "selected" : ""}" style="font-size:11.5px;padding:3px 9px;" data-action="set-expense-pay" data-val="digital" title="Alipay / WeChat Pay / Thẻ — không trừ vào ví tiền mặt">Ví ĐT / Thẻ</button>
+          </div>
         </div>
 
         <form id="expense-form" data-action="add-expense-form">
@@ -567,6 +655,19 @@
             </div>
           </div>
 
+          <div class="btn-row" style="margin:2px 0 8px;gap:8px;">
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;cursor:pointer;margin:0;">
+              <input type="checkbox" id="exp-is-advance" name="isAdvance" ${ui.expenseIsAdvance ? "checked" : ""} data-action="toggle-expense-advance" style="width:15px;height:15px;accent-color:var(--primary);">
+              <span>Ứng hộ khách (chờ thu lại)</span>
+            </label>
+            ${ui.expenseIsAdvance && groups.length ? `
+              <select name="advanceGroupId" class="select select-sm" style="width:auto;min-width:130px;">
+                <option value="">-- Chọn nhóm (tùy chọn) --</option>
+                ${groups.map((g) => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join("")}
+              </select>
+            ` : ""}
+          </div>
+
           <div class="btn-row" style="justify-content:space-between;margin-top:4px;">
             <div class="btn-row">
               <label class="btn btn-sm" style="cursor:pointer;">
@@ -593,15 +694,34 @@
           <button type="button" class="chip ${ui.expenseFilter === "tour" ? "selected" : ""}" data-action="set-expense-filter" data-filter="tour">Chi Đoàn</button>
           <button type="button" class="chip ${ui.expenseFilter === "personal" ? "selected" : ""}" data-action="set-expense-filter" data-filter="personal">Cá nhân</button>
           <button type="button" class="chip ${ui.expenseFilter === "income" ? "selected" : ""}" data-action="set-expense-filter" data-filter="income">Thu</button>
+          <button type="button" class="chip ${ui.expenseFilter === "advance" ? "selected" : ""}" data-action="set-expense-filter" data-filter="advance">Ứng hộ${advancePendingCount ? ` (${advancePendingCount})` : ""}</button>
+          <button type="button" class="chip ${ui.expenseFilter === "photos" ? "selected" : ""}" data-action="set-expense-filter" data-filter="photos">${icon("i-image", "icon-sm")} Hóa đơn (${receiptCount})</button>
         </div>
         <button type="button" class="btn btn-xs ${ui.expenseDayFilter === "active" ? "btn-primary" : ""}" data-action="toggle-expense-day-filter">
           ${ui.expenseDayFilter === "active" ? `Chỉ Ngày ${tour.activeDayIndex + 1}` : "Tất cả ngày"}
         </button>
       </div>
 
-      ${expenses.length ? Array.from(byDay.entries()).map(([dIdx, list]) => {
+      ${expenses.length ? (ui.expenseFilter === "photos" ? `
+        <div class="receipt-grid">
+          ${expenses.map((e) => {
+            const cached = NK.db.getCachedPhoto(e.photoId);
+            const dayLbl = (e.dayIndex !== undefined && tour.days[e.dayIndex]) ? `Ngày ${e.dayIndex + 1}` : "";
+            return `
+              <div class="receipt-card">
+                <img ${cached ? `src="${cached}" data-loaded="${esc(e.photoId)}"` : ""} data-photo-id="${esc(e.photoId)}" alt="${esc(e.note)}" data-action="open-lightbox" data-caption="${esc(`${e.note} · ${fmtMoney(e.amount, e.currency)}`)}">
+                <div class="receipt-card-meta">
+                  <div class="fw-600" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(e.note)}</div>
+                  <div class="fw-700 num">${fmtMoney(e.amount, e.currency)}</div>
+                  <div class="muted num">${esc([dayLbl, fmtDateTime(e.createdAt)].filter(Boolean).join(" · "))}</div>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      ` : Array.from(byDay.entries()).map(([dIdx, list]) => {
         const dayTitle = (dIdx >= 0 && tour.days[dIdx]) ? tour.days[dIdx].title : "Khác";
-        const dayOut = list.filter((e) => e.category !== "income").reduce((s, e) => s + store.toVnd(e.amount, e.currency, fin.rates), 0);
+        const dayOut = list.filter((e) => e.category !== "income" && !e.isAdvance).reduce((s, e) => s + store.toVnd(e.amount, e.currency, fin.rates), 0);
         return `
           <section class="card card-tight">
             <div class="card-header" style="margin-bottom:4px;">
@@ -609,31 +729,37 @@
               <span class="text-xs muted num">Tổng chi: <strong>${fmtMoney(dayOut, "VND")}</strong></span>
             </div>
             ${list.map((e) => {
-              const cm = catMeta[e.category] || catMeta.tour;
+              const cm = e.isAdvance
+                ? { label: "Ứng hộ", cls: e.advanceSettled ? "badge-success" : "badge-warn", sign: e.advanceSettled ? "" : "−" }
+                : (catMeta[e.category] || catMeta.tour);
               const vnd = store.toVnd(e.amount, e.currency, fin.rates);
+              const advGrp = e.isAdvance && e.advanceGroupId ? (groups.find((g) => g.id === e.advanceGroupId) || {}).name || "" : "";
               return `
                 <div class="expense-row">
                   <div style="min-width:0;flex:1;">
-                    <div class="btn-row" style="gap:6px;margin-bottom:2px;">
-                      <span class="badge ${cm.cls}">${cm.label}</span>
+                    <div class="btn-row" style="gap:5px;margin-bottom:2px;">
+                      <span class="badge ${cm.cls}">${cm.label}${advGrp ? ` · ${esc(advGrp)}` : ""}</span>
+                      ${e.payMethod === "digital" ? `<span class="badge">Ví ĐT/Thẻ</span>` : ""}
+                      ${e.isAdvance ? `<button type="button" class="badge ${e.advanceSettled ? "badge-success" : ""}" data-action="toggle-advance-settled" data-id="${esc(e.id)}" title="Đánh dấu đã thu lại tiền ứng hộ">${e.advanceSettled ? "✓ Đã thu lại" : "Chờ thu"}</button>` : ""}
                       <span class="text-xs muted num">${fmtDateTime(e.createdAt)}</span>
                       ${e.photoId ? `<button type="button" class="badge" data-action="open-lightbox" data-photo-id="${esc(e.photoId)}" data-caption="${esc("Hóa đơn: " + e.note)}">${icon("i-image", "icon-sm")} Xem HĐ</button>` : ""}
                     </div>
-                    <div class="fw-600 text-sm">${esc(e.note)}</div>
+                    <div class="fw-600 text-sm" style="${e.isAdvance && e.advanceSettled ? "text-decoration:line-through;opacity:0.7;" : ""}">${esc(e.note)}</div>
                   </div>
-                  <div style="display:flex;align-items:center;gap:8px;">
+                  <div style="display:flex;align-items:center;gap:4px;">
                     <div>
                       <div class="expense-amt ${esc(e.category)}">${cm.sign}${fmtMoney(e.amount, e.currency)}</div>
                       ${e.currency !== "VND" ? `<div class="text-xs muted num" style="text-align:right;">≈ ${fmtMoney(vnd, "VND")}</div>` : ""}
                     </div>
-                    <button type="button" class="btn btn-xs btn-ghost muted" data-action="delete-expense" data-id="${esc(e.id)}" title="Xóa">×</button>
+                    <button type="button" class="btn btn-xs btn-ghost muted" data-action="open-edit-expense" data-id="${esc(e.id)}" title="Sửa khoản này" aria-label="Sửa khoản">${icon("i-edit", "icon-sm")}</button>
+                    <button type="button" class="btn btn-xs btn-ghost muted" data-action="delete-expense" data-id="${esc(e.id)}" title="Xóa" aria-label="Xóa khoản">×</button>
                   </div>
                 </div>
               `;
             }).join("")}
           </section>
         `;
-      }).join("") : `
+      }).join("")) : `
         <div class="empty-state" style="padding:24px;">
           <p style="margin:0;">Chưa có khoản thu/chi nào khớp bộ lọc.</p>
         </div>

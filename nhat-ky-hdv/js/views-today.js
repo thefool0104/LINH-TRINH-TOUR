@@ -66,6 +66,9 @@
       if (stop.airline) b.push(`<span class="badge">${esc(stop.airline)}</span>`);
       const ac = [stop.aircraftMaker, stop.aircraftModel].filter(Boolean).join(" ");
       if (ac) b.push(`<span class="badge">${esc(ac)}</span>`);
+      if (stop.flightGate || stop.flightBelt) {
+        b.push(`<span class="badge badge-primary">${esc([stop.flightGate ? `Gate ${stop.flightGate}` : "", stop.flightBelt ? `Belt ${stop.flightBelt}` : ""].filter(Boolean).join(" · "))}</span>`);
+      }
       if (stop.baggageChecked || stop.baggageCarry) {
         b.push(`<span class="badge">${esc([stop.baggageChecked ? `KG: ${stop.baggageChecked}` : "", stop.baggageCarry ? `XT: ${stop.baggageCarry}` : ""].filter(Boolean).join(" · "))}</span>`);
       }
@@ -73,6 +76,31 @@
       if (stop.seatComfort) b.push(`<span class="badge">${esc(stop.seatComfort)}</span>`);
       return b.join("");
     })() : "";
+
+    const ruleTagBadges = (stop.ruleTags || []).map((r) => `<span class="badge badge-warn">${esc(r)}</span>`).join("");
+    const hotelQuickLine = stop.type === "hotel" && (stop.hotelWifi || stop.hotelBreakfast || stop.hotelCheckout)
+      ? `<div class="text-xs muted" style="margin-top:2px;">${[
+          stop.hotelWifi ? `Wi-Fi: <strong>${esc(stop.hotelWifi)}</strong>` : "",
+          stop.hotelBreakfast ? `Ăn sáng: <strong>${esc(stop.hotelBreakfast)}</strong>` : "",
+          stop.hotelCheckout ? `Trả phòng: <strong>${esc(stop.hotelCheckout)}</strong>` : ""
+        ].filter(Boolean).join(" · ")}</div>`
+      : "";
+    const isShopping = (stop.tags || []).some((t) => /shopping/i.test(t));
+    const shopMin = Math.max(10, Number(stop.shopMinMins) || 60);
+    let shopTimerHtml = "";
+    if (isShopping) {
+      if (stop.shopStartIso) {
+        const startMs = new Date(stop.shopStartIso).getTime();
+        if (!isNaN(startMs)) {
+          const endMs = startMs + shopMin * 60000;
+          const tz = NK.h.getTourTzOffset(store.getActiveTour());
+          const doneShop = Date.now() >= endMs;
+          shopTimerHtml = `<span class="badge ${doneShop ? "badge-success" : "badge-warn"} num">${doneShop ? "Đã đủ giờ" : `Vào ${NK.h.formatHmFromDate(startMs, tz)} · Đủ ${shopMin}p lúc ${NK.h.formatHmFromDate(endMs, tz)}`}</span><button type="button" class="btn btn-xs btn-ghost muted" data-action="shop-timer-clear" data-day="${dayIndex}" data-stop="${esc(stop.id)}" title="Đặt lại giờ shopping">×</button>`;
+        }
+      } else {
+        shopTimerHtml = `<button type="button" class="btn btn-xs" data-action="shop-timer-start" data-day="${dayIndex}" data-stop="${esc(stop.id)}" title="Bắt đầu đếm giờ tối thiểu tại điểm shopping">${icon("i-clock", "icon-sm")} Đếm ${shopMin}p</button>`;
+      }
+    }
 
     const actualStr = stop.actualStartTime
       ? `Thực tế ${esc(stop.actualStartTime)}${stop.actualEndTime ? "–" + esc(stop.actualEndTime) : ""}`
@@ -108,12 +136,14 @@
         </div>
 
         ${stop.summary ? `<p class="stop-summary">${esc(stop.summary)}</p>` : ""}
+        ${hotelQuickLine}
 
         <div class="stop-badges">
           ${docBadges}
+          ${ruleTagBadges}
           ${flightBadges}
           ${stop.isPlanB ? `<span class="badge badge-warn">Dự phòng (Plan B)</span>` : ""}
-          ${(stop.tags || []).includes("Shopping bắt buộc") ? `<span class="badge badge-warn">Shopping bắt buộc</span>` : ""}
+          ${isShopping ? `<span class="badge badge-warn">Shopping bắt buộc</span>${shopTimerHtml}` : ""}
           ${stop.durationAvg ? `<span class="badge">${esc(stop.durationAvg)}</span>` : ""}
           ${stop.walkLevel && stop.walkLevel !== "Dễ" ? `<span class="badge">${esc(stop.walkLevel)}</span>` : ""}
           ${stop.type === "hotel" && stop.distanceCenter ? `<span class="badge">Cách TT: ${esc(stop.distanceCenter)}</span>` : ""}
@@ -137,6 +167,8 @@
               </button>
               ${maps.google ? `<a class="btn btn-xs ${maps.isPinned ? "btn-soft" : ""}" href="${esc(maps.google)}" target="_blank" rel="noopener" title="${maps.isPinned ? "Mở đúng tọa độ đã ghim trên Google Maps" : "Tìm điểm này trên Google Maps"}">Google</a>` : ""}
               ${maps.amap ? `<a class="btn btn-xs ${maps.isPinned ? "btn-soft" : ""}" href="${esc(maps.amap)}" target="_blank" rel="noopener" title="${maps.isPinned ? "Mở đúng tọa độ đã ghim (WGS-84) trên Amap" : "Tìm điểm này trên Amap"}">Amap</a>` : ""}
+              ${(maps.google || maps.amap) ? `<button type="button" class="btn btn-xs btn-ghost" data-action="copy-map-link" data-day="${dayIndex}" data-stop="${esc(stop.id)}" title="Copy link bản đồ gửi nhóm Zalo" aria-label="Copy link bản đồ">${icon("i-copy", "icon-sm")}</button>` : ""}
+              ${stop.type === "flight" ? `<button type="button" class="btn btn-xs btn-ghost" data-action="export-stop-ics" data-day="${dayIndex}" data-stop="${esc(stop.id)}" title="Thêm giờ bay vào Lịch điện thoại (.ics)">${icon("i-calendar", "icon-sm")} .ics</button>` : ""}
               ${stop.type === "hotel" && (stop.localName || stop.localAddress || stop.address) ? `
                 <button type="button" class="btn btn-xs btn-ghost" data-action="show-address-card" data-day="${dayIndex}" data-stop="${esc(stop.id)}" title="Hiện thẻ địa chỉ cỡ lớn">
                   ${icon("i-maximize", "icon-sm")} Thẻ KS
@@ -216,7 +248,27 @@
     const tomorrowDoc = store.getTomorrowDocAlert(tour, dayIdx);
     const reminders = sched.phase === "upcoming" ? [] : store.getDayReminders(tour, dayIdx);
     const totalPax = store.getTotalPax(tour);
+    const splitPax = store.getSplitPax(tour);
+    const activePax = store.getActivePax(tour);
     const boardedPax = store.getBoardedPax(tour);
+    const tourTz = NK.h.getTourTzOffset(tour);
+    const dualClockHtml = tourTz !== 7
+      ? `<div class="dual-clock-bar" id="dual-clock-bar">${icon("i-clock", "icon-sm")} <span id="dual-clock-text" class="num">${esc(NK.h.formatDualClock(tourTz))}</span></div>`
+      : "";
+    const nearEnd = (sched.phase === "active" && (tour.days.length - 1 - sched.currentDayIndex) <= 1) || sched.phase === "ended";
+    const unpaidSummary = nearEnd ? store.getUnpaidTipOptionSummary(tour) : null;
+    const unpaidAlertHtml = (unpaidSummary && (unpaidSummary.unpaidTipGroups > 0 || unpaidSummary.unpaidOptEntries > 0)) ? `
+      <div class="alert-strip" style="justify-content:space-between;align-items:center;">
+        <div>
+          ${icon("i-wallet", "icon-sm")} <strong>Nhắc thu cuối tour:</strong>
+          ${[
+            unpaidSummary.unpaidTipGroups > 0 ? `còn ${unpaidSummary.unpaidTipGroups} nhóm chưa đóng Tip (${NK.h.fmtMoney(unpaidSummary.unpaidTipAmt, unpaidSummary.tipCur)})` : "",
+            unpaidSummary.unpaidOptEntries > 0 ? `${unpaidSummary.unpaidOptEntries} lượt Option chưa đóng` : ""
+          ].filter(Boolean).join(" · ")}.
+        </div>
+        <button type="button" class="btn btn-xs btn-primary" data-action="go-ops-tips">Xem Tip &amp; Option</button>
+      </div>
+    ` : "";
     const timer = ui.timer;
     const firstTime = (realStops[0] && realStops[0].time) || tour.contacts.busStartTime || "";
     const pendingNotes = (tour.quickNotes || []).filter((n) => !n.done);
@@ -282,6 +334,7 @@
 
     return `
       ${dateBarHtml}
+      ${dualClockHtml}
       ${dayPills}
 
       <!-- 1. Today Brief (5 concise lines) -->
@@ -327,6 +380,8 @@
           </div>
         ` : ""}
 
+        ${unpaidAlertHtml}
+
         ${reminders.length ? `
           <div class="alert-strip">
             ${icon("i-alert", "icon-sm")}
@@ -359,13 +414,14 @@
         <div class="tool-tile">
           <div class="tool-tile-label">${icon("i-users", "icon-sm")} Khách lên xe</div>
           <div class="tool-tile-val">
-            <span>${boardedPax}${totalPax ? "/" + totalPax : ""}</span>
+            <span>${boardedPax}${activePax || totalPax ? "/" + (ui.headcountByGroup ? activePax : totalPax) : ""}</span>
             <div class="stepper">
               <button type="button" data-action="adj-headcount" data-delta="-1" aria-label="Giảm 1 khách">−</button>
               <button type="button" data-action="adj-headcount" data-delta="1" aria-label="Tăng 1 khách">+</button>
             </div>
           </div>
           <div class="btn-row" style="gap:4px;">
+            ${splitPax > 0 ? `<span class="badge badge-warn" style="font-size:10.5px;">${splitPax} tách đoàn</span>` : ""}
             <button type="button" class="btn btn-xs btn-ghost" data-action="go-groups-board">Điểm danh nhóm →</button>
           </div>
         </div>
@@ -575,7 +631,11 @@
             <h2 class="card-title" style="font-size:16px;">${esc(day.title)}</h2>
             ${day.subtitle ? `<div class="text-xs muted" style="margin-top:2px;">${esc(day.subtitle)}</div>` : ""}
           </div>
-          <button type="button" class="btn btn-xs btn-ghost" data-action="open-edit-day" data-day="${dayIdx}">${icon("i-edit", "icon-sm")} Sửa ngày</button>
+          <div class="btn-row" style="gap:4px;">
+            <button type="button" class="btn btn-xs" data-action="open-shift-day-modal" data-day="${dayIdx}" title="Dời giờ các điểm còn lại trong ngày">${icon("i-clock", "icon-sm")} Dời giờ</button>
+            ${tour.days.length > 1 ? `<button type="button" class="btn btn-xs" data-action="open-swap-days-modal" data-day="${dayIdx}" title="Hoán đổi toàn bộ 2 ngày cho nhau">${icon("i-arrow-up-down", "icon-sm")} Đổi 2 ngày</button>` : ""}
+            <button type="button" class="btn btn-xs btn-ghost" data-action="open-edit-day" data-day="${dayIdx}">${icon("i-edit", "icon-sm")} Sửa ngày</button>
+          </div>
         </div>
         ${day.dayAlert ? `<div class="alert-strip info" style="margin-top:6px;margin-bottom:8px;">${icon("i-alert", "icon-sm")} <div>${esc(day.dayAlert)}</div></div>` : ""}
         <div class="btn-row">

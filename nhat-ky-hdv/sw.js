@@ -1,19 +1,19 @@
-const CACHE_NAME = "nhat-ky-hdv-v9";
+const CACHE_NAME = "nhat-ky-hdv-v10";
 const ASSETS = [
   "./",
   "./index.html",
-  "./manifest.json?v=9",
+  "./manifest.json?v=10",
   "./icon.svg",
-  "./css/styles.css?v=9",
-  "./js/helpers.js?v=9",
-  "./js/db.js?v=9",
-  "./js/state.js?v=9",
-  "./js/sync.js?v=9",
-  "./js/views-today.js?v=9",
-  "./js/views-ops.js?v=9",
-  "./js/views-vault.js?v=9",
-  "./js/modals.js?v=9",
-  "./js/main.js?v=9"
+  "./css/styles.css?v=10",
+  "./js/helpers.js?v=10",
+  "./js/db.js?v=10",
+  "./js/state.js?v=10",
+  "./js/sync.js?v=10",
+  "./js/views-today.js?v=10",
+  "./js/views-ops.js?v=10",
+  "./js/views-vault.js?v=10",
+  "./js/modals.js?v=10",
+  "./js/main.js?v=10"
 ];
 
 self.addEventListener("install", (event) => {

@@ -13,8 +13,11 @@
     reorderMode: false,
     itineraryPanel: "", // "" | "contacts" | "flights" | "docs"
     expenseCat: "tour", // tour | personal | income
-    expenseFilter: "all", // all | tour | personal | income
+    expensePayMethod: "cash", // cash | digital
+    expenseIsAdvance: false,
+    expenseFilter: "all", // all | tour | personal | income | advance | photos
     expenseDayFilter: "all", // all | active
+    groupCheckMode: "board", // board | roomCard | passport
     financeDetailsOpen: false,
     pendingExpensePhotoId: null,
     kbTypeFilter: "all",
@@ -38,6 +41,9 @@
   let state = null;
   let listeners = [];
   let persistTimer = null;
+  const MAX_UNDO = 20;
+  let undoStack = []; // [{ label, snapshot }]
+  let redoStack = []; // [{ label, snapshot }]
 
   function getState() {
     return state;
@@ -59,14 +65,148 @@
     if (!skipRender) notify();
   }
 
+  function pushUndo(label) {
+    if (!state) return;
+    undoStack.push({
+      label: label || "Thao tác gần nhất",
+      snapshot: NK.h.cloneDeep(state)
+    });
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+    redoStack = [];
+  }
+
+  function popUndoSilent() {
+    if (undoStack.length) undoStack.pop();
+  }
+
+  function markResurrectedIds(beforeState, afterState) {
+    if (!beforeState || !afterState) return;
+    const now = new Date().toISOString();
+    afterState.restoredAt = afterState.restoredAt || {};
+    afterState.deletedIds = afterState.deletedIds || { tours: [], places: [], contacts: [] };
+    const bDel = (beforeState.deletedIds) || {};
+    const checkKind = (kind, arrKey) => {
+      const liveIds = new Set((afterState[arrKey] || []).map((x) => x.id));
+      for (const id of (bDel[kind] || [])) {
+        if (liveIds.has(id)) {
+          afterState.restoredAt[id] = now;
+          afterState.deletedIds[kind] = (afterState.deletedIds[kind] || []).filter((x) => x !== id);
+          const item = (afterState[arrKey] || []).find((x) => x.id === id);
+          if (item) item.updatedAt = now;
+        }
+      }
+    };
+    checkKind("tours", "tours");
+    checkKind("places", "places");
+    checkKind("contacts", "trustedContacts");
+  }
+
+  function undo() {
+    if (!undoStack.length || !state) return null;
+    const entry = undoStack.pop();
+    const prevState = state;
+    redoStack.push({ label: entry.label, snapshot: NK.h.cloneDeep(prevState) });
+    if (redoStack.length > MAX_UNDO) redoStack.shift();
+    const next = NK.h.cloneDeep(entry.snapshot);
+    markResurrectedIds(prevState, next);
+    if (next.activeTourId && !(next.tours || []).some((x) => x.id === next.activeTourId)) {
+      next.activeTourId = next.tours && next.tours[0] ? next.tours[0].id : null;
+    }
+    setState(next, false);
+    return entry.label;
+  }
+
+  function redo() {
+    if (!redoStack.length || !state) return null;
+    const entry = redoStack.pop();
+    const prevState = state;
+    undoStack.push({ label: entry.label, snapshot: NK.h.cloneDeep(prevState) });
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+    const next = NK.h.cloneDeep(entry.snapshot);
+    markResurrectedIds(prevState, next);
+    setState(next, false);
+    return entry.label;
+  }
+
+  function getHistoryCounts() {
+    return {
+      undo: undoStack.length,
+      redo: redoStack.length,
+      undoLabel: undoStack.length ? undoStack[undoStack.length - 1].label : "",
+      redoLabel: redoStack.length ? redoStack[redoStack.length - 1].label : ""
+    };
+  }
+
   function recordDeleted(kind, id) {
     if (!state || !id) return;
+    const now = new Date().toISOString();
     state.deletedIds = state.deletedIds || { tours: [], places: [], contacts: [] };
     state.deletedIds[kind] = Array.isArray(state.deletedIds[kind]) ? state.deletedIds[kind] : [];
     if (!state.deletedIds[kind].includes(id)) {
       state.deletedIds[kind].push(id);
       if (state.deletedIds[kind].length > 300) state.deletedIds[kind].shift();
     }
+    state.deletedAt = state.deletedAt || {};
+    state.deletedAt[id] = now;
+  }
+
+  function unrecordDeleted(kind, id) {
+    if (!state || !id) return;
+    const now = new Date().toISOString();
+    if (state.deletedIds && Array.isArray(state.deletedIds[kind])) {
+      state.deletedIds[kind] = state.deletedIds[kind].filter((x) => x !== id);
+    }
+    state.restoredAt = state.restoredAt || {};
+    state.restoredAt[id] = now;
+  }
+
+  function moveToTrash(kind, item) {
+    if (!state || !item || !item.id) return;
+    const now = Date.now();
+    state.trash = Array.isArray(state.trash) ? state.trash : [];
+    state.trash = state.trash.filter((x) => x && x.id !== item.id);
+    state.trash.unshift({
+      id: item.id,
+      kind, // "tour" | "place"
+      label: item.title || "(không tên)",
+      meta: kind === "tour"
+        ? `${(item.days || []).length} ngày${item.departureDate ? " · " + NK.h.fmtDateShort(item.departureDate) : ""}`
+        : `${(NK.STOP_TYPES[item.type] && NK.STOP_TYPES[item.type].label) || "Điểm"}${item.city ? " · " + item.city : ""}`,
+      deletedAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + 30 * 86400000).toISOString(),
+      data: NK.h.cloneDeep(item)
+    });
+    if (state.trash.length > 60) state.trash.length = 60;
+  }
+
+  function restoreFromTrash(id) {
+    if (!state || !Array.isArray(state.trash)) return null;
+    const entry = state.trash.find((x) => x && x.id === id);
+    if (!entry) return null;
+    const now = new Date().toISOString();
+    const data = NK.h.cloneDeep(entry.data);
+    data.updatedAt = now;
+    if (entry.kind === "tour") {
+      unrecordDeleted("tours", data.id);
+      if (!(state.tours || []).some((x) => x.id === data.id)) {
+        state.tours = state.tours || [];
+        state.tours.unshift(data);
+      }
+      if (!state.activeTourId) state.activeTourId = data.id;
+    } else if (entry.kind === "place") {
+      unrecordDeleted("places", data.id);
+      if (!(state.places || []).some((x) => x.id === data.id)) {
+        state.places = state.places || [];
+        state.places.unshift(data);
+      }
+    }
+    state.trash = state.trash.filter((x) => x && x.id !== id);
+    return entry;
+  }
+
+  function deleteFromTrash(id) {
+    if (!state || !Array.isArray(state.trash)) return;
+    state.trash = state.trash.filter((x) => x && x.id !== id);
   }
 
   function scheduleSave() {
@@ -120,11 +260,21 @@
     return Number(t.headcountManual) || 0;
   }
 
+  function getSplitPax(tour) {
+    const t = tour || getActiveTour();
+    if (!t || !(t.groups && t.groups.length)) return 0;
+    return t.groups.filter((g) => g.splitOff).reduce((sum, g) => sum + (Number(g.pax) || 0), 0);
+  }
+
+  function getActivePax(tour) {
+    return Math.max(0, getTotalPax(tour) - getSplitPax(tour));
+  }
+
   function getBoardedPax(tour) {
     const t = tour || getActiveTour();
     if (!t) return 0;
     if (t.groups && t.groups.length && ui.headcountByGroup) {
-      return t.groups.filter((g) => g.boarded).reduce((sum, g) => sum + (Number(g.pax) || 0), 0);
+      return t.groups.filter((g) => g.boarded && !g.splitOff).reduce((sum, g) => sum + (Number(g.pax) || 0), 0);
     }
     return Number(t.headcountManual) || 0;
   }
@@ -133,11 +283,11 @@
   const KB_TYPES = new Set(["sight", "hotel", "meal", "rest", "flight"]);
   const KB_FIELDS = [
     "type", "title", "localName", "city", "address", "localAddress", "phone",
-    "summary", "docs", "wcTags", "wcNote", "notes", "rules", "ticketing",
+    "summary", "docs", "wcTags", "wcNote", "notes", "rules", "ruleTags", "ticketing",
     "hours", "bestTime", "durationAvg", "walkLevel", "elderKids",
     "groupPhotoSpot", "waitCafe", "shoppingTips", "ticketPrices",
-    "seasonNote", "planB", "isPlanB",
-    "distanceCenter", "hotelGuestNotes", "pros", "cons", "nearbyEvening",
+    "seasonNote", "planB", "isPlanB", "shopMinMins",
+    "distanceCenter", "hotelWifi", "hotelBreakfast", "hotelCheckout", "hotelGuestNotes", "pros", "cons", "nearbyEvening",
     "tasteSpeed", "parkingStaff",
     "airline", "flightNo", "terminal", "aircraftMaker", "aircraftModel",
     "baggage", "baggageChecked", "baggageCarry", "mealType", "mealNote",
@@ -344,6 +494,57 @@
     return true;
   }
 
+  function shiftDayTimes(tour, dayIndex, deltaMin, pendingOnly) {
+    const day = tour && tour.days && tour.days[dayIndex];
+    const d = Number(deltaMin) || 0;
+    if (!day || !d) return 0;
+    let count = 0;
+    for (const s of (day.stops || [])) {
+      if (pendingOnly && (s.status === "done" || s.status === "moved")) continue;
+      if (s.time && /\d{1,2}:\d{2}/.test(s.time)) {
+        const next = NK.h.shiftTimeString(s.time, d);
+        if (next !== s.time) {
+          s.time = next;
+          count++;
+        }
+      }
+    }
+    if (count > 0) {
+      tour.changeLog = tour.changeLog || [];
+      tour.changeLog.unshift({
+        id: NK.h.uid("cl"),
+        at: new Date().toISOString(),
+        text: `Dời giờ ${d > 0 ? "+" : ""}${d} phút cho ${count} điểm trong ${day.title}`,
+        reason: ""
+      });
+    }
+    return count;
+  }
+
+  function swapDays(tour, dayA, dayB) {
+    if (!tour || !tour.days || dayA === dayB) return false;
+    const a = tour.days[dayA];
+    const b = tour.days[dayB];
+    if (!a || !b) return false;
+    const tmpStops = a.stops;
+    const tmpSub = a.subtitle;
+    const tmpAlert = a.dayAlert;
+    a.stops = b.stops;
+    a.subtitle = b.subtitle;
+    a.dayAlert = b.dayAlert;
+    b.stops = tmpStops;
+    b.subtitle = tmpSub;
+    b.dayAlert = tmpAlert;
+    tour.changeLog = tour.changeLog || [];
+    tour.changeLog.unshift({
+      id: NK.h.uid("cl"),
+      at: new Date().toISOString(),
+      text: `Hoán đổi toàn bộ ${a.title} ↔ ${b.title}`,
+      reason: ""
+    });
+    return true;
+  }
+
   function moveStopToDay(tour, fromDayIdx, stopIndex, toDayIdx, reason) {
     if (fromDayIdx === toDayIdx) return false;
     const fromDay = tour.days[fromDayIdx];
@@ -461,10 +662,19 @@
     let personalOutVnd = 0;
     let incomeInVnd = 0;
     let todayOutVnd = 0;
+    let cashOutVnd = 0;
+    let cashInVnd = 0;
+    let digitalOutVnd = 0;
+    let digitalInVnd = 0;
+    let advancePendingVnd = 0;
     const byCurTour = {};
     const byCurPersonal = {};
     const byCurIncome = {};
     const byCurToday = {};
+    const byCurDigitalOut = {};
+    const byCurAdvancePending = {};
+    const cashOutByCur = {};
+    const cashInByCur = {};
 
     const addCur = (map, cur, amt) => {
       map[cur] = (map[cur] || 0) + amt;
@@ -474,9 +684,31 @@
       const amt = Number(e.amount) || 0;
       const cur = e.currency || "VND";
       const vnd = toVnd(amt, cur, rates);
+      const isDigital = e.payMethod === "digital";
+      if (e.isAdvance) {
+        if (!e.advanceSettled) {
+          advancePendingVnd += vnd;
+          addCur(byCurAdvancePending, cur, amt);
+          if (isDigital) {
+            digitalOutVnd += vnd;
+            addCur(byCurDigitalOut, cur, amt);
+          } else {
+            cashOutVnd += vnd;
+            addCur(cashOutByCur, cur, amt);
+          }
+        }
+        continue;
+      }
       if (e.category === "tour") {
         tourOutVnd += vnd;
         addCur(byCurTour, cur, amt);
+        if (isDigital) {
+          digitalOutVnd += vnd;
+          addCur(byCurDigitalOut, cur, amt);
+        } else {
+          cashOutVnd += vnd;
+          addCur(cashOutByCur, cur, amt);
+        }
         if (e.dayIndex === t.activeDayIndex) {
           todayOutVnd += vnd;
           addCur(byCurToday, cur, amt);
@@ -484,6 +716,13 @@
       } else if (e.category === "personal") {
         personalOutVnd += vnd;
         addCur(byCurPersonal, cur, amt);
+        if (isDigital) {
+          digitalOutVnd += vnd;
+          addCur(byCurDigitalOut, cur, amt);
+        } else {
+          cashOutVnd += vnd;
+          addCur(cashOutByCur, cur, amt);
+        }
         if (e.dayIndex === t.activeDayIndex) {
           todayOutVnd += vnd;
           addCur(byCurToday, cur, amt);
@@ -491,10 +730,16 @@
       } else if (e.category === "income") {
         incomeInVnd += vnd;
         addCur(byCurIncome, cur, amt);
+        if (isDigital) {
+          digitalInVnd += vnd;
+        } else {
+          cashInVnd += vnd;
+          addCur(cashInByCur, cur, amt);
+        }
       }
     }
 
-    const expectedEndVnd = startVnd + incomeInVnd - tourOutVnd - personalOutVnd;
+    const expectedEndVnd = startVnd + cashInVnd - cashOutVnd;
     const cashDiffVnd = hasEndCash ? (endVnd - expectedEndVnd) : null;
 
     // Also compute per-currency expected cash for VND, primaryForeign, USD + any custom bag currencies
@@ -503,8 +748,8 @@
     for (const c of bagCurrencies) {
       const s = Number((f.startCash && f.startCash[c]) || 0);
       const e = Number((f.endCash && f.endCash[c]) || 0);
-      const inc = byCurIncome[c] || 0;
-      const out = (byCurTour[c] || 0) + (byCurPersonal[c] || 0);
+      const inc = cashInByCur[c] || 0;
+      const out = cashOutByCur[c] || 0;
       perCurrencyCash[c] = { start: s, end: e, expected: s + inc - out, diff: e - (s + inc - out) };
     }
 
@@ -523,10 +768,17 @@
       personalOutVnd,
       incomeInVnd,
       todayOutVnd,
+      cashOutVnd,
+      cashInVnd,
+      digitalOutVnd,
+      digitalInVnd,
+      advancePendingVnd,
       byCurTour,
       byCurPersonal,
       byCurIncome,
       byCurToday,
+      byCurDigitalOut,
+      byCurAdvancePending,
       expectedEndVnd,
       cashDiffVnd,
       perCurrencyCash,
@@ -534,6 +786,148 @@
       netAfterPersonalVnd,
       rawWalletDeltaVnd
     };
+  }
+
+  function getTipOptionIncome(tour) {
+    const t = tour || getActiveTour();
+    if (!t) return { tipVnd: 0, optionVnd: 0 };
+    const rates = getEffectiveRates(t);
+    const groups = t.groups || [];
+    const tc = t.tipConfig || { ratePerPax: 0, currency: "USD", paidDriver: 0, paidLocal: 0 };
+    const tipCur = tc.currency || "USD";
+    const getTipAmt = (g) => (g.tipAmount !== undefined && g.tipAmount !== null && g.tipAmount !== "")
+      ? Number(g.tipAmount)
+      : ((Number(g.pax) || 0) * (Number(tc.ratePerPax) || 0));
+    const collected = groups.filter((g) => g.tipPaid).reduce((s, g) => s + getTipAmt(g), 0);
+    const myTip = collected - (Number(tc.paidDriver) || 0) - (Number(tc.paidLocal) || 0);
+    const tipVnd = Math.round(toVnd(myTip, tipCur, rates));
+
+    let optVnd = 0;
+    for (const opt of (t.options || [])) {
+      const entries = opt.entries || {};
+      let joined = 0;
+      let paid = 0;
+      groups.forEach((g) => {
+        const en = entries[g.id];
+        if (en && en.joined) {
+          const p = Number(en.pax) || 0;
+          joined += p;
+          if (en.paid) paid += p;
+        }
+      });
+      const diff = paid * (Number(opt.sellPrice) || 0) - joined * (Number(opt.costPrice) || 0);
+      optVnd += toVnd(diff, opt.currency || "RMB", rates);
+    }
+    return { tipVnd, optionVnd: Math.round(optVnd) };
+  }
+
+  function getGroupCollections(tour) {
+    const t = tour || getActiveTour();
+    if (!t) return [];
+    const rates = getEffectiveRates(t);
+    const tc = t.tipConfig || { ratePerPax: 0, currency: "USD" };
+    const tipCur = tc.currency || "USD";
+    const getTipAmt = (g) => (g.tipAmount !== undefined && g.tipAmount !== null && g.tipAmount !== "")
+      ? Number(g.tipAmount)
+      : ((Number(g.pax) || 0) * (Number(tc.ratePerPax) || 0));
+    const add = (map, c, v) => { if (v) map[c] = (map[c] || 0) + v; };
+
+    return (t.groups || []).map((g) => {
+      const dueByCur = {};
+      const items = [];
+      const tipAmt = getTipAmt(g);
+      if (tipAmt > 0 && !g.tipPaid) {
+        add(dueByCur, tipCur, tipAmt);
+        items.push(`Tip ${NK.h.fmtMoney(tipAmt, tipCur)}`);
+      }
+      for (const opt of (t.options || [])) {
+        const en = opt.entries && opt.entries[g.id];
+        if (en && en.joined && !en.paid) {
+          const amt = (Number(en.pax) || 0) * (Number(opt.sellPrice) || 0);
+          if (amt > 0) {
+            const oc = opt.currency || "RMB";
+            add(dueByCur, oc, amt);
+            items.push(`${opt.name} ${NK.h.fmtMoney(amt, oc)}`);
+          }
+        }
+      }
+      for (const e of ((t.finance && t.finance.expenses) || [])) {
+        if (e.isAdvance && !e.advanceSettled && e.advanceGroupId === g.id) {
+          const amt = Number(e.amount) || 0;
+          if (amt > 0) {
+            const ec = e.currency || "VND";
+            add(dueByCur, ec, amt);
+            items.push(`Ứng hộ (${e.note}) ${NK.h.fmtMoney(amt, ec)}`);
+          }
+        }
+      }
+      const dueVnd = Object.entries(dueByCur).reduce((s, [c, v]) => s + toVnd(v, c, rates), 0);
+      return { group: g, dueByCur, dueVnd, items, hasDue: items.length > 0 };
+    });
+  }
+
+  function getUnpaidTipOptionSummary(tour) {
+    const t = tour || getActiveTour();
+    if (!t || !(t.groups && t.groups.length)) return { unpaidTipGroups: 0, unpaidTipAmt: 0, tipCur: "USD", unpaidOptEntries: 0 };
+    const tc = t.tipConfig || { ratePerPax: 0, currency: "USD" };
+    const tipCur = tc.currency || "USD";
+    const getTipAmt = (g) => (g.tipAmount !== undefined && g.tipAmount !== null && g.tipAmount !== "")
+      ? Number(g.tipAmount)
+      : ((Number(g.pax) || 0) * (Number(tc.ratePerPax) || 0));
+    let unpaidTipGroups = 0;
+    let unpaidTipAmt = 0;
+    for (const g of t.groups) {
+      const a = getTipAmt(g);
+      if (a > 0 && !g.tipPaid) {
+        unpaidTipGroups++;
+        unpaidTipAmt += a;
+      }
+    }
+    let unpaidOptEntries = 0;
+    for (const opt of (t.options || [])) {
+      for (const g of t.groups) {
+        const en = opt.entries && opt.entries[g.id];
+        if (en && en.joined && !en.paid) unpaidOptEntries++;
+      }
+    }
+    return { unpaidTipGroups, unpaidTipAmt, tipCur, unpaidOptEntries };
+  }
+
+  function generateExpensesCsv(tour) {
+    const t = tour || getActiveTour();
+    if (!t) return "";
+    const csv = NK.h.csvEscape;
+    const rates = getEffectiveRates(t);
+    const catLabel = { tour: "Chi Doan", personal: "Ca nhan", income: "Khoan Thu" };
+    const groups = t.groups || [];
+    const header = ["Ngay", "Gio", "Loai", "Noi dung", "So tien", "Loai tien", "Ty gia VND", "Quy doi VND", "Phuong thuc", "Ung ho", "Trang thai ung ho", "Nhom ung ho"];
+    const rows = [header.map(csv).join(",")];
+    const list = ((t.finance && t.finance.expenses) || []).slice().sort((a, b) =>
+      String(a.createdAt || "").localeCompare(String(b.createdAt || ""))
+    );
+    for (const e of list) {
+      const dayLbl = (e.dayIndex !== undefined && t.days[e.dayIndex]) ? `Ngay ${e.dayIndex + 1}` : (e.date || "");
+      const hm = e.createdAt ? NK.h.formatHmFromDate(e.createdAt) : "";
+      const cur = e.currency || "VND";
+      const rate = cur === "VND" ? 1 : (Number(rates[cur]) || 0);
+      const vnd = Math.round((Number(e.amount) || 0) * rate);
+      const grp = e.advanceGroupId ? (groups.find((g) => g.id === e.advanceGroupId) || {}).name || "" : "";
+      rows.push([
+        dayLbl,
+        hm,
+        e.isAdvance ? "Ung ho" : (catLabel[e.category] || e.category || ""),
+        e.note || "",
+        Number(e.amount) || 0,
+        cur,
+        rate,
+        vnd,
+        e.payMethod === "digital" ? "Vi dien tu / The" : "Tien mat",
+        e.isAdvance ? "Co" : "Khong",
+        e.isAdvance ? (e.advanceSettled ? "Da thu lai" : "Chua thu") : "",
+        grp
+      ].map(csv).join(","));
+    }
+    return "\uFEFF" + rows.join("\r\n");
   }
 
   function formatCurMap(map) {
@@ -656,7 +1050,11 @@
           if (d !== "Không cần") docsSet.add(d);
         });
         if (s.walkLevel === "Đi bộ nhiều" || s.walkLevel === "Nhiều dốc / bậc thang") hasWalkHeavy = true;
+        if (s.ruleTags && s.ruleTags.length) rulesList.push(`${s.title}: ${s.ruleTags.join(", ")}`);
         if (s.rules) rulesList.push(`${s.title}: ${s.rules}`);
+        if (s.type === "flight" && (s.flightGate || s.flightBelt)) {
+          rulesList.push(`${s.flightNo || s.title}: ${[s.flightGate ? `Cửa (Gate) ${s.flightGate}` : "", s.flightBelt ? `Băng chuyền ${s.flightBelt}` : ""].filter(Boolean).join(" · ")}`);
+        }
         if (s.type === "hotel") hotel = s;
       }
     }
@@ -681,10 +1079,24 @@
       lines.push(`  - ${n.text}`);
     }
 
+    const prevDay = idx > 0 ? t.days[idx - 1] : null;
+    const morningHotel = prevDay ? (prevDay.stops || []).filter((s) => s.type === "hotel" && s.status !== "moved").slice(-1)[0] : hotel;
+    if (morningHotel && (morningHotel.hotelBreakfast || morningHotel.hotelCheckout)) {
+      lines.push("");
+      lines.push(`• Buổi sáng tại ${morningHotel.title}:`);
+      if (morningHotel.hotelBreakfast) lines.push(`  - Ăn sáng: ${morningHotel.hotelBreakfast}`);
+      if (morningHotel.hotelCheckout && (!hotel || hotel.title !== morningHotel.title)) {
+        lines.push(`  - Trả phòng (check-out): ${morningHotel.hotelCheckout}`);
+      }
+    }
+
     if (hotel) {
       lines.push("");
       lines.push(`• Khách sạn tối nay: ${hotel.title}`);
       if (hotel.localAddress) lines.push(`  Địa chỉ: ${hotel.localAddress}`);
+      if (hotel.hotelWifi) lines.push(`  Wi-Fi: ${hotel.hotelWifi}`);
+      if (hotel.hotelBreakfast && hotel !== morningHotel) lines.push(`  Ăn sáng: ${hotel.hotelBreakfast}`);
+      if (hotel.hotelCheckout && hotel !== morningHotel) lines.push(`  Giờ trả phòng: ${hotel.hotelCheckout}`);
     }
 
     lines.push("");
@@ -876,7 +1288,38 @@
     for (const pl of (s.places || [])) {
       (pl.photos || []).forEach((p) => ids.add(p.id));
     }
+    for (const tr of (s.trash || [])) {
+      if (!tr || !tr.data) continue;
+      if (tr.kind === "tour") collectTourPhotoIds(tr.data).forEach((pid) => ids.add(pid));
+      else if (tr.kind === "place") (tr.data.photos || []).forEach((p) => { if (p && p.id) ids.add(p.id); });
+    }
     return Array.from(ids);
+  }
+
+  function collectEndedOrphanPhotoIds(appState) {
+    const s = appState || state;
+    if (!s) return [];
+    const activeTourId = s.activeTourId;
+    const keepIds = new Set();
+    for (const pl of (s.places || [])) {
+      (pl.photos || []).forEach((p) => { if (p && p.id) keepIds.add(p.id); });
+    }
+    for (const tr of (s.trash || [])) {
+      if (!tr || !tr.data) continue;
+      if (tr.kind === "tour") collectTourPhotoIds(tr.data).forEach((pid) => keepIds.add(pid));
+      else if (tr.kind === "place") (tr.data.photos || []).forEach((p) => { if (p && p.id) keepIds.add(p.id); });
+    }
+    const candidateIds = new Set();
+    for (const t of (s.tours || [])) {
+      const sched = NK.h.getTourScheduleStatus(t);
+      const isOldSettled = t.id !== activeTourId && sched.phase === "ended" && Boolean(t.finance && t.finance.settled);
+      if (isOldSettled) {
+        collectTourPhotoIds(t).forEach((pid) => candidateIds.add(pid));
+      } else {
+        collectTourPhotoIds(t).forEach((pid) => keepIds.add(pid));
+      }
+    }
+    return Array.from(candidateIds).filter((pid) => !keepIds.has(pid));
   }
 
   function collectPhotoEntries(scopeTourOnly) {
@@ -1213,13 +1656,24 @@
     getState,
     setState,
     mutate,
+    pushUndo,
+    popUndoSilent,
+    undo,
+    redo,
+    getHistoryCounts,
     recordDeleted,
+    unrecordDeleted,
+    moveToTrash,
+    restoreFromTrash,
+    deleteFromTrash,
     saveNow,
     subscribe,
     notify,
     getActiveTour,
     getActiveDay,
     getTotalPax,
+    getSplitPax,
+    getActivePax,
     getBoardedPax,
     findMatchingPlace,
     applyPlaceToStop,
@@ -1230,12 +1684,18 @@
     getTomorrowDocAlert,
     moveStopInDay,
     moveStopToDay,
+    shiftDayTimes,
+    swapDays,
     computeItineraryDiff,
     getTourCurrencies,
     getBagCurrencies,
     getEffectiveRates,
     toVnd,
     calcFinance,
+    getTipOptionIncome,
+    getGroupCollections,
+    getUnpaidTipOptionSummary,
+    generateExpensesCsv,
     formatCurMap,
     formatStopCopy,
     formatIncidentCopy,
@@ -1245,6 +1705,7 @@
     formatTourExpensesCopy,
     collectTourPhotoIds,
     collectAllPhotoIds,
+    collectEndedOrphanPhotoIds,
     collectPhotoEntries,
     mergeBackupIntoState
   };

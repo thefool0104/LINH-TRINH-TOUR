@@ -84,6 +84,13 @@
     try { localStorage.removeItem(UPLOADED_PHOTOS_KEY); } catch (_) {}
   }
 
+  function markPhotoDirty(photoId) {
+    if (!photoId) return;
+    const set = loadUploadedSet();
+    if (set.delete(photoId)) saveUploadedSet(set);
+    scheduleAutoSync();
+  }
+
   function isConfigured() {
     const c = loadConfig();
     return Boolean(c.url && c.anonKey && /^https?:\/\//i.test(c.url));
@@ -289,13 +296,46 @@
 
     const ld = ensureDeleted(local);
     const rd = ensureDeleted(remote);
-    const delTours = new Set([...ld.tours, ...rd.tours]);
-    const delPlaces = new Set([...ld.places, ...rd.places]);
-    const delContacts = new Set([...ld.contacts, ...rd.contacts]);
+    const mergeTsMap = (a, b) => {
+      const out = Object.assign({}, a || {});
+      Object.entries(b || {}).forEach(([k, v]) => {
+        if (v && (!out[k] || String(v) > String(out[k]))) out[k] = String(v);
+      });
+      return out;
+    };
+    const deletedAt = mergeTsMap(remote.deletedAt, local.deletedAt);
+    const restoredAt = mergeTsMap(remote.restoredAt, local.restoredAt);
+    const buildDelSet = (la, ra) => {
+      const s = new Set([...la, ...ra]);
+      for (const id of Array.from(s)) {
+        const rt = restoredAt[id] || "";
+        const dt = deletedAt[id] || "";
+        if (rt && rt > dt) s.delete(id);
+      }
+      return s;
+    };
+    const delTours = buildDelSet(ld.tours, rd.tours);
+    const delPlaces = buildDelSet(ld.places, rd.places);
+    const delContacts = buildDelSet(ld.contacts, rd.contacts);
 
     const tours = mergeById(local.tours, remote.tours, delTours);
     const places = mergeById(local.places, remote.places, delPlaces);
     const trustedContacts = mergeById(local.trustedContacts, remote.trustedContacts, delContacts);
+
+    const nowIso = new Date().toISOString();
+    const liveIds = new Set([...tours.map((x) => x.id), ...places.map((x) => x.id)]);
+    const trashMap = new Map();
+    [...(remote.trash || []), ...(local.trash || [])].forEach((item) => {
+      if (!item || !item.id || liveIds.has(item.id)) return;
+      if (item.expiresAt && item.expiresAt <= nowIso) return;
+      const prev = trashMap.get(item.id);
+      if (!prev || String(item.deletedAt || "") >= String(prev.deletedAt || "")) {
+        trashMap.set(item.id, NK.h.cloneDeep(item));
+      }
+    });
+    const trash = Array.from(trashMap.values()).sort((a, b) =>
+      String(b.deletedAt || "").localeCompare(String(a.deletedAt || ""))
+    ).slice(0, 60);
 
     // Checklist template: merge or prefer newer explicit templateUpdatedAt
     let checklistTemplate;
@@ -335,6 +375,9 @@
       tours,
       places,
       trustedContacts,
+      trash,
+      deletedAt,
+      restoredAt,
       deletedIds: {
         tours: Array.from(delTours).slice(-200),
         places: Array.from(delPlaces).slice(-300),
@@ -588,6 +631,7 @@
     signOut,
     mergeStates,
     syncNow,
-    scheduleAutoSync
+    scheduleAutoSync,
+    markPhotoDirty
   };
 })(window);

@@ -8,7 +8,10 @@
   const DB_NAME = "NhatKyHDV_DB";
   const DB_VERSION = 1;
   const STATE_KEY = "app_state_v1";
+  const PRE_IMPORT_KEY = "pre_import_backup_v1";
   const LS_STATE_KEY = "nhat_ky_hdv_state_v1";
+  const LS_PRE_IMPORT_KEY = "nhat_ky_hdv_pre_import_v1";
+  const LS_PRE_IMPORT_META = "nhat_ky_hdv_pre_import_meta";
   const LS_PHOTO_PREFIX = "nhat_ky_hdv_photo_";
 
   let dbInstance = null;
@@ -197,6 +200,157 @@
     return useFallback;
   }
 
+  async function savePreImportBackup(stateObj) {
+    if (!stateObj) return false;
+    const savedAt = new Date().toISOString();
+    const record = { savedAt, state: stateObj };
+    try {
+      localStorage.setItem(LS_PRE_IMPORT_META, JSON.stringify({
+        savedAt,
+        tourCount: (stateObj.tours || []).length,
+        placeCount: (stateObj.places || []).length
+      }));
+    } catch (_) {}
+    const db = await openDb();
+    if (!db) {
+      try {
+        localStorage.setItem(LS_PRE_IMPORT_KEY, JSON.stringify(record));
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction("kv", "readwrite");
+        tx.objectStore("kv").put(record, PRE_IMPORT_KEY);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  }
+
+  function getPreImportMeta() {
+    try {
+      const raw = localStorage.getItem(LS_PRE_IMPORT_META);
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function loadPreImportBackup() {
+    const db = await openDb();
+    if (!db) {
+      try {
+        const raw = localStorage.getItem(LS_PRE_IMPORT_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) {
+        return null;
+      }
+    }
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction("kv", "readonly");
+        const req = tx.objectStore("kv").get(PRE_IMPORT_KEY);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+
+  async function clearPreImportBackup() {
+    try { localStorage.removeItem(LS_PRE_IMPORT_META); } catch (_) {}
+    const db = await openDb();
+    if (!db) {
+      try { localStorage.removeItem(LS_PRE_IMPORT_KEY); } catch (_) {}
+      return;
+    }
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction("kv", "readwrite");
+        tx.objectStore("kv").delete(PRE_IMPORT_KEY);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch (_) {
+        resolve();
+      }
+    });
+  }
+
+  async function listAllPhotoIds() {
+    const db = await openDb();
+    if (!db) {
+      const ids = [];
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith(LS_PHOTO_PREFIX)) ids.push(k.slice(LS_PHOTO_PREFIX.length));
+        }
+      } catch (_) {}
+      return ids;
+    }
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction("photos", "readonly");
+        const req = tx.objectStore("photos").getAllKeys();
+        req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+        req.onerror = () => resolve([]);
+      } catch (_) {
+        resolve([]);
+      }
+    });
+  }
+
+  async function getStorageStats(appState) {
+    let stateBytes = 0;
+    try { stateBytes = JSON.stringify(appState || {}).length; } catch (_) {}
+    let photoCount = 0;
+    let photoBytes = 0;
+    const db = await openDb();
+    if (!db) {
+      const ids = await listAllPhotoIds();
+      photoCount = ids.length;
+      for (const id of ids) {
+        try { photoBytes += (localStorage.getItem(LS_PHOTO_PREFIX + id) || "").length; } catch (_) {}
+      }
+    } else {
+      await new Promise((resolve) => {
+        try {
+          const tx = db.transaction("photos", "readonly");
+          const req = tx.objectStore("photos").openCursor();
+          req.onsuccess = (e) => {
+            const cur = e.target.result;
+            if (cur) {
+              photoCount++;
+              photoBytes += typeof cur.value === "string" ? cur.value.length : 0;
+              cur.continue();
+            } else {
+              resolve();
+            }
+          };
+          req.onerror = () => resolve();
+        } catch (_) {
+          resolve();
+        }
+      });
+    }
+    let quotaBytes = 0;
+    let usageBytes = 0;
+    try {
+      if (navigator.storage && navigator.storage.estimate) {
+        const est = await navigator.storage.estimate();
+        quotaBytes = Number(est && est.quota) || 0;
+        usageBytes = Number(est && est.usage) || 0;
+      }
+    } catch (_) {}
+    return { photoCount, photoBytes, stateBytes, totalBytes: photoBytes + stateBytes, quotaBytes, usageBytes };
+  }
+
   const REQUIRED_PRE_ITEMS_V2 = [
     "Thẻ Hướng dẫn viên",
     "Tiền mặt (nếu có)",
@@ -316,6 +470,14 @@
       appState.checklistSeedV2 = true;
       changed = true;
     }
+    if (!Array.isArray(appState.trash)) {
+      appState.trash = [];
+    } else {
+      const nowIso = new Date().toISOString();
+      const before = appState.trash.length;
+      appState.trash = appState.trash.filter((item) => item && item.id && (!item.expiresAt || item.expiresAt > nowIso));
+      if (appState.trash.length !== before) changed = true;
+    }
     return changed;
   }
 
@@ -349,6 +511,7 @@
       departureDate: (opts && opts.departureDate) || today,
       endDate: (opts && opts.endDate) || "",
       durationText: (opts && opts.durationText) || `${days.length} ngày`,
+      tzOffset: (opts && opts.tzOffset !== undefined && opts.tzOffset !== null && opts.tzOffset !== "") ? Number(opts.tzOffset) : "",
       activeDayIndex: 0,
       days,
       originalDays: h.cloneDeep(days).map((d) => ({
@@ -711,6 +874,12 @@
     getCachedPhoto,
     hydratePhotoElements,
     isUsingFallback,
+    savePreImportBackup,
+    getPreImportMeta,
+    loadPreImportBackup,
+    clearPreImportBackup,
+    listAllPhotoIds,
+    getStorageStats,
     defaultChecklistTemplate,
     mergeChecklistItems,
     migrateStateIfNeeded,

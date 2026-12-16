@@ -46,8 +46,9 @@
       <div class="modal-backdrop lightbox-backdrop" data-action="close-lightbox">
         <div style="max-width:96vw;max-height:92dvh;display:flex;flex-direction:column;align-items:center;gap:10px;" data-stop-propagation="1">
           <img src="${dataUrl}" alt="${NK.h.esc(caption || "")}" style="max-width:94vw;max-height:80dvh;border-radius:10px;object-fit:contain;background:#000;">
-          <div style="display:flex;align-items:center;gap:12px;color:#FFFFFF;font-size:14px;">
+          <div style="display:flex;align-items:center;gap:10px;color:#FFFFFF;font-size:14px;flex-wrap:wrap;justify-content:center;">
             <span>${NK.h.esc(caption || "")}</span>
+            <button type="button" class="btn btn-sm" style="background:rgba(255,255,255,0.18);color:#FFFFFF;border:1px solid rgba(255,255,255,0.4);" data-action="annotate-photo" data-photo-id="${NK.h.esc(photoId)}" data-caption="${NK.h.esc(caption || "")}">${NK.h.icon("i-edit", "icon-sm")} Đánh dấu</button>
             <button type="button" class="btn btn-sm" style="background:#FFFFFF;color:#111;border:none;" data-action="close-lightbox">Đóng</button>
           </div>
         </div>
@@ -173,6 +174,11 @@
       return `<button type="button" class="chip ${active ? "selected" : ""}" data-action="ed-toggle-arr" data-field="wcTags" data-val="${esc(opt)}">${esc(opt)}</button>`;
     }).join("");
 
+    const ruleChips = (NK.RULE_TAG_OPTIONS || []).map((opt) => {
+      const active = (d.ruleTags || []).includes(opt);
+      return `<button type="button" class="chip ${active ? "selected" : ""}" style="font-size:11.5px;padding:3px 9px;" data-action="ed-toggle-arr" data-field="ruleTags" data-val="${esc(opt)}">${esc(opt)}</button>`;
+    }).join("");
+
     const walkChips = NK.WALK_OPTIONS.map((opt) => `
       <button type="button" class="chip ${d.walkLevel === opt ? "selected" : ""}" data-action="ed-set-val" data-field="walkLevel" data-val="${esc(d.walkLevel === opt ? "" : opt)}">${esc(opt)}</button>
     `).join("");
@@ -241,6 +247,7 @@
         </div>
         <div class="field">
           <label>Lưu ý đặc thù &amp; Điều cấm kỵ tại điểm</label>
+          <div class="chip-group" style="margin-bottom:6px;">${ruleChips}</div>
           <textarea class="textarea" style="min-height:64px;" data-df="rules" placeholder="VD: Cấm mặc váy ngắn, cấm bật lửa/flycam, cấm chụp ảnh bên trong...">${esc(d.rules)}</textarea>
         </div>
         <div class="field">
@@ -319,11 +326,21 @@
             <input type="text" class="input input-sm" data-df="planB" value="${esc(d.planB)}" placeholder="VD: Cung Vương Phủ nếu hết vé">
           </div>
         </div>
-        <div class="field">
-          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-            <input type="checkbox" data-df="isPlanB" ${d.isPlanB ? "checked" : ""} style="width:17px;height:17px;accent-color:var(--primary);">
-            <span>Đánh dấu bản thân điểm này là <strong>Điểm dự phòng (Plan B)</strong></span>
-          </label>
+        <div class="grid-2">
+          <div class="field">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input type="checkbox" data-df="isPlanB" ${d.isPlanB ? "checked" : ""} style="width:17px;height:17px;accent-color:var(--primary);">
+              <span>Đánh dấu là <strong>Điểm dự phòng (Plan B)</strong></span>
+            </label>
+          </div>
+          <div class="field">
+            <label>Shopping bắt buộc — số phút tối thiểu</label>
+            <div class="input-group" style="align-items:center;">
+              <button type="button" class="chip ${(d.tags || []).some((x) => /shopping/i.test(x)) ? "selected" : ""}" data-action="ed-toggle-shopping">Shopping</button>
+              <input type="number" class="input input-sm num" min="10" max="240" data-df="shopMinMins" value="${Number(d.shopMinMins) || 60}" style="max-width:90px;">
+              <span class="text-xs muted">phút</span>
+            </div>
+          </div>
         </div>
       `;
     } else if (type === "hotel") {
@@ -349,6 +366,20 @@
               <input type="tel" class="input input-sm" data-df="phone" value="${esc(d.phone)}" placeholder="Số điện thoại lễ tân">
               ${d.phone ? `<a class="btn btn-sm" href="tel:${esc(d.phone.replace(/\s+/g, ""))}">${icon("i-phone", "icon-sm")}</a>` : ""}
             </div>
+          </div>
+        </div>
+        <div class="grid-3">
+          <div class="field">
+            <label>Wi-Fi / Mật khẩu (tự chèn Zalo)</label>
+            <input type="text" class="input input-sm" data-df="hotelWifi" value="${esc(d.hotelWifi || "")}" placeholder="VD: Hotel_5G / 88888888">
+          </div>
+          <div class="field">
+            <label>Giờ &amp; tầng ăn sáng</label>
+            <input type="text" class="input input-sm" data-df="hotelBreakfast" value="${esc(d.hotelBreakfast || "")}" placeholder="VD: 06:30–09:30 · Tầng 2">
+          </div>
+          <div class="field">
+            <label>Giờ trả phòng (Check-out)</label>
+            <input type="text" class="input input-sm" data-df="hotelCheckout" value="${esc(d.hotelCheckout || "")}" placeholder="VD: 12:00">
           </div>
         </div>
         <div class="field">
@@ -465,6 +496,16 @@
         </div>
         <div class="grid-2">
           <div class="field">
+            <label>Cửa ra tàu bay (Gate)</label>
+            <input type="text" class="input input-sm" data-df="flightGate" value="${esc(d.flightGate || "")}" placeholder="VD: E12">
+          </div>
+          <div class="field">
+            <label>Băng chuyền hành lý (Belt)</label>
+            <input type="text" class="input input-sm" data-df="flightBelt" value="${esc(d.flightBelt || "")}" placeholder="VD: Belt 4">
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
             <label>Hành lý ký gửi (kg / kiện / kích thước)</label>
             <input type="text" class="input input-sm" data-df="baggageChecked" value="${esc(d.baggageChecked)}" placeholder="VD: 23 kg (1 kiện ≤ 158 cm)">
           </div>
@@ -516,6 +557,7 @@
         </div>
         <div class="field">
           <label>Lưu ý an ninh / Hải quan</label>
+          <div class="chip-group" style="margin-bottom:6px;">${ruleChips}</div>
           <textarea class="textarea" style="min-height:60px;" data-df="rules">${esc(d.rules)}</textarea>
         </div>
         <div class="field">
@@ -580,6 +622,7 @@
           <div class="btn-row" style="gap:4px;">
             ${maps.google ? `<a class="btn btn-xs ${maps.isPinned ? "btn-soft" : ""}" href="${esc(maps.google)}" target="_blank" rel="noopener">${maps.isPinned ? "Google (ghim)" : "Tìm Google"}</a>` : ""}
             ${maps.amap ? `<a class="btn btn-xs ${maps.isPinned ? "btn-soft" : ""}" href="${esc(maps.amap)}" target="_blank" rel="noopener">${maps.isPinned ? "Amap (ghim)" : "Tìm Amap"}</a>` : ""}
+            ${(maps.google || maps.amap) ? `<button type="button" class="btn btn-xs" data-action="ed-copy-map-link" title="Copy link bản đồ gửi nhóm Zalo">${icon("i-copy", "icon-sm")} Copy link</button>` : ""}
           </div>
         </div>
 
@@ -650,6 +693,7 @@
           <div class="modal-header">
             <h2 class="modal-title">${editorCtx.isNew ? (isPlace ? "Thêm vào Kho cá nhân" : "Thêm điểm dừng mới") : esc(d.title || "Chi tiết điểm")}</h2>
             <div class="btn-row" style="gap:4px;">
+              ${!isPlace && (type === "flight" || d.time) ? `<button type="button" class="btn btn-xs" data-action="ed-export-ics" title="Xuất file lịch (.ics) để điện thoại tự báo thức">${icon("i-calendar", "icon-sm")} .ics</button>` : ""}
               ${!editorCtx.isNew && type !== "transit" ? `<button type="button" class="btn btn-xs" data-action="ed-copy-stop" title="Copy nhanh gửi công ty/đồng nghiệp">${icon("i-copy", "icon-sm")} Copy</button>` : ""}
               <button type="button" class="icon-btn" data-action="close-modal" aria-label="Đóng">${icon("i-x")}</button>
             </div>
@@ -816,9 +860,15 @@
               <input type="number" name="rate" class="input num" value="4200">
             </div>
           </div>
-          <div class="field">
-            <label>Số lượng nhóm khách (VD: 7)</label>
-            <input type="number" name="numGroups" class="input num" min="0" max="60" value="0" placeholder="Để 0 nếu chưa chia nhóm">
+          <div class="grid-2">
+            <div class="field">
+              <label>Số lượng nhóm khách (VD: 7)</label>
+              <input type="number" name="numGroups" class="input num" min="0" max="60" value="0" placeholder="Để 0 nếu chưa chia nhóm">
+            </div>
+            <div class="field">
+              <label>Múi giờ địa phương</label>
+              <select name="tzOffset" class="select">${tzOffsetOptions("")}</select>
+            </div>
           </div>
         </form>
       `;
@@ -965,6 +1015,10 @@
             <div class="grid-2">
               <div class="field"><label>Ngày khởi hành</label><input type="date" name="departureDate" class="input" value="${esc(t.departureDate || "")}"></div>
               <div class="field"><label>Thời lượng</label><input type="text" name="durationText" class="input" value="${esc(t.durationText || "")}" placeholder="VD: 6 Ngày 5 Đêm"></div>
+            </div>
+            <div class="field">
+              <label>Múi giờ địa phương (hiển thị đồng hồ 2 múi giờ)</label>
+              <select name="tzOffset" class="select">${tzOffsetOptions(t.tzOffset)}</select>
             </div>
           </form>
           <div class="modal-footer">
@@ -1295,7 +1349,10 @@
             </div>
           </form>
           <div class="modal-footer">
-            ${t.remainingSec > 0 ? `<button type="button" class="btn btn-sm btn-danger" data-action="timer-stop">Tắt đồng hồ</button>` : "<span></span>"}
+            <div class="btn-row" style="gap:5px;">
+              ${t.remainingSec > 0 ? `<button type="button" class="btn btn-sm btn-danger" data-action="timer-stop">Tắt đồng hồ</button>` : ""}
+              <button type="button" class="btn btn-sm" data-action="export-timer-ics" title="Xuất sang Lịch iPhone/Google Calendar để tự báo thức kể cả khi khóa máy">${icon("i-calendar", "icon-sm")} Lịch (.ics)</button>
+            </div>
             <div class="btn-row">
               <button type="button" class="btn btn-sm" data-action="close-modal">Hủy</button>
               <button type="submit" form="timer-form" class="btn btn-sm btn-primary">Bắt đầu đếm ngược</button>
@@ -1614,6 +1671,340 @@
     `;
   }
 
+  function tzOffsetOptions(currentVal) {
+    const cur = (currentVal === "" || currentVal === undefined || currentVal === null) ? "" : String(Number(currentVal));
+    const opts = [
+      ["", "Tự động theo ngoại tệ chính"],
+      ["7", "UTC+7 (Việt Nam / Thái Lan)"],
+      ["8", "UTC+8 (Trung Quốc / Đài Loan / HK / Sing)"],
+      ["9", "UTC+9 (Nhật Bản / Hàn Quốc)"],
+      ["10", "UTC+10 (Úc - Sydney)"],
+      ["1", "UTC+1 (Châu Âu)"],
+      ["0", "UTC+0 (Anh)"],
+      ["-5", "UTC-5 (Mỹ Đông)"]
+    ];
+    return opts.map(([v, lbl]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${NK.h.esc(lbl)}</option>`).join("");
+  }
+
+  function openEditExpenseModal(expenseId) {
+    const tour = NK.store.getActiveTour();
+    const exp = tour && tour.finance && (tour.finance.expenses || []).find((x) => x.id === expenseId);
+    if (!exp) return;
+    const { esc, icon } = NK.h;
+    const currencies = NK.store.getTourCurrencies(tour);
+    const groups = tour.groups || [];
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel" data-stop-propagation="1" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <h2 class="modal-title">Sửa khoản thu / chi</h2>
+            <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
+          </div>
+          <form id="edit-exp-form" class="modal-body" data-action="save-edit-expense-form" data-id="${esc(exp.id)}">
+            <div class="grid-2">
+              <div class="field">
+                <label>Loại khoản</label>
+                <select name="category" class="select">
+                  <option value="tour" ${exp.category === "tour" ? "selected" : ""}>Chi cho Đoàn</option>
+                  <option value="personal" ${exp.category === "personal" ? "selected" : ""}>Chi Cá nhân</option>
+                  <option value="income" ${exp.category === "income" ? "selected" : ""}>Khoản Thu</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Phương thức thanh toán</label>
+                <select name="payMethod" class="select">
+                  <option value="cash" ${exp.payMethod !== "digital" ? "selected" : ""}>Tiền mặt</option>
+                  <option value="digital" ${exp.payMethod === "digital" ? "selected" : ""}>Ví ĐT / Thẻ (Alipay, WeChat...)</option>
+                </select>
+              </div>
+            </div>
+            <div class="grid-3">
+              <div class="field">
+                <label>Số tiền *</label>
+                <input type="number" step="any" name="amount" class="input num" value="${Number(exp.amount) || 0}" required>
+              </div>
+              <div class="field">
+                <label>Tiền tệ</label>
+                <select name="currency" class="select">${currencies.map((c) => `<option value="${esc(c)}" ${c === (exp.currency || "VND") ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+              </div>
+              <div class="field">
+                <label>Ngày</label>
+                <select name="dayIndex" class="select">${tour.days.map((d, i) => `<option value="${i}" ${i === exp.dayIndex ? "selected" : ""}>Ngày ${i + 1}</option>`).join("")}</select>
+              </div>
+            </div>
+            <div class="field">
+              <label>Nội dung *</label>
+              <input type="text" name="note" class="input" value="${esc(exp.note || "")}" required>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin-top:6px;">
+                  <input type="checkbox" name="isAdvance" ${exp.isAdvance ? "checked" : ""} style="width:16px;height:16px;accent-color:var(--primary);">
+                  <span>Khoản ứng hộ khách (chờ thu lại)</span>
+                </label>
+              </div>
+              <div class="field">
+                <label>Nhóm ứng hộ (tùy chọn)</label>
+                <select name="advanceGroupId" class="select">
+                  <option value="">-- Không chọn --</option>
+                  ${groups.map((g) => `<option value="${esc(g.id)}" ${g.id === exp.advanceGroupId ? "selected" : ""}>${esc(g.name)}</option>`).join("")}
+                </select>
+              </div>
+            </div>
+          </form>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm" data-action="close-modal">Hủy</button>
+            <button type="submit" form="edit-exp-form" class="btn btn-sm btn-primary">${icon("i-check", "icon-sm")} Lưu thay đổi</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openShiftDayModal(dayIndex) {
+    const tour = NK.store.getActiveTour();
+    const day = tour && tour.days[dayIndex];
+    if (!day) return;
+    const { esc, icon } = NK.h;
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel" data-stop-propagation="1" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <h2 class="modal-title">Dời giờ ${esc(day.title)}</h2>
+            <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
+          </div>
+          <div class="modal-body">
+            <p class="text-sm muted" style="margin-top:0;">Cộng/trừ nhanh giờ dự kiến cho các điểm trong ngày khi xe kẹt hoặc đổi kế hoạch (có thể <strong>Hoàn tác</strong> nếu nhầm).</p>
+            <div class="field">
+              <label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer;">
+                <input type="checkbox" id="shift-pending-only" checked style="width:16px;height:16px;accent-color:var(--primary);">
+                <span>Chỉ dời các điểm <strong>Chưa đi / Đang ở đây</strong> (giữ nguyên điểm đã xong)</span>
+              </label>
+            </div>
+            <div class="btn-row" style="gap:8px;justify-content:center;margin-top:10px;">
+              ${[-60, -30, -15, 15, 30, 60].map((m) => `
+                <button type="button" class="btn ${m > 0 ? "btn-primary" : ""}" data-action="apply-shift-day" data-day="${dayIndex}" data-delta="${m}">${m > 0 ? "+" : ""}${m} phút</button>
+              `).join("")}
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm" data-action="close-modal">Đóng</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openSwapDaysModal(dayIndex) {
+    const tour = NK.store.getActiveTour();
+    if (!tour || tour.days.length < 2) return;
+    const { esc, icon } = NK.h;
+    const opts = (sel) => tour.days.map((d, i) => `<option value="${i}" ${i === sel ? "selected" : ""}>Ngày ${i + 1}: ${esc(d.title)}</option>`).join("");
+    const other = dayIndex === 0 ? 1 : 0;
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel" data-stop-propagation="1" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <h2 class="modal-title">Hoán đổi nguyên 2 ngày</h2>
+            <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
+          </div>
+          <form id="swap-days-form" class="modal-body" data-action="apply-swap-days-form">
+            <p class="text-sm muted" style="margin-top:0;">Đổi toàn bộ danh sách điểm dừng và lưu ý giữa 2 ngày (giữ nguyên ngày lịch và ghi vào <em>Gốc / Thực tế</em>).</p>
+            <div class="field"><label>Ngày thứ nhất</label><select name="dayA" class="select">${opts(dayIndex)}</select></div>
+            <div class="field"><label>Đổi chỗ với ngày</label><select name="dayB" class="select">${opts(other)}</select></div>
+          </form>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm" data-action="close-modal">Hủy</button>
+            <button type="submit" form="swap-days-form" class="btn btn-sm btn-primary">${icon("i-arrow-up-down", "icon-sm")} Hoán đổi ngay</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openCloneTourModal(tourId) {
+    const src = (NK.store.getState().tours || []).find((x) => x.id === tourId);
+    if (!src) return;
+    const { esc, icon, todayIso } = NK.h;
+    modalRoot(true).innerHTML = `
+      <div class="modal-backdrop" data-action="close-secondary-modal">
+        <div class="modal-panel" data-stop-propagation="1" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <h2 class="modal-title">Dùng lại tuyến này (Nhân bản)</h2>
+            <button type="button" class="icon-btn" data-action="close-secondary-modal">${icon("i-x")}</button>
+          </div>
+          <form id="clone-tour-form" class="modal-body" data-action="confirm-clone-tour-form" data-id="${esc(src.id)}">
+            <p class="text-sm muted" style="margin-top:0;">Giữ nguyên <strong>${src.days.length} ngày lịch trình, ghi chú điểm, GPS, tỷ giá &amp; mức Tip</strong>; tự làm sạch nhóm khách, chi tiêu, sự cố, ghi chú nhanh và checklist cũ.</p>
+            <div class="field"><label>Tên tour mới *</label><input type="text" name="title" class="input" value="${esc(src.title)} (Đoàn mới)" required></div>
+            <div class="field"><label>Ngày khởi hành mới *</label><input type="date" name="departureDate" class="input" value="${todayIso()}" required></div>
+          </form>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm" data-action="close-secondary-modal">Hủy</button>
+            <button type="submit" form="clone-tour-form" class="btn btn-sm btn-primary">${icon("i-copy", "icon-sm")} Tạo tour từ mẫu</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ---------- Offline Photo Annotation (#64) ---------- */
+  let annotateCtx = null;
+
+  function drawAnnotateCanvas() {
+    if (!annotateCtx) return;
+    const { canvas, img, strokes, activeStroke } = annotateCtx;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const lw = Math.max(4, Math.round(Math.min(canvas.width, canvas.height) / 140));
+    const renderStroke = (st) => {
+      if (!st || !st.points || !st.points.length) return;
+      ctx.save();
+      ctx.strokeStyle = st.color || "#EF4444";
+      ctx.fillStyle = st.color || "#EF4444";
+      ctx.lineWidth = lw;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      const p0 = st.points[0];
+      const p1 = st.points[st.points.length - 1];
+      if (st.tool === "circle") {
+        const cx = (p0.x + p1.x) / 2;
+        const cy = (p0.y + p1.y) / 2;
+        const rx = Math.max(8, Math.abs(p1.x - p0.x) / 2);
+        const ry = Math.max(8, Math.abs(p1.y - p0.y) / 2);
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (st.tool === "arrow") {
+        const angle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+        const head = Math.max(16, lw * 4.5);
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p1.x - head * Math.cos(angle - Math.PI / 6), p1.y - head * Math.sin(angle - Math.PI / 6));
+        ctx.lineTo(p1.x - head * Math.cos(angle + Math.PI / 6), p1.y - head * Math.sin(angle + Math.PI / 6));
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        for (let i = 1; i < st.points.length; i++) ctx.lineTo(st.points[i].x, st.points[i].y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+    strokes.forEach(renderStroke);
+    if (activeStroke) renderStroke(activeStroke);
+  }
+
+  async function openPhotoAnnotateModal(photoId, caption) {
+    const dataUrl = await NK.db.getPhoto(photoId);
+    if (!dataUrl) {
+      NK.h.toast("Không tìm thấy dữ liệu ảnh này.");
+      return;
+    }
+    closeLightbox();
+    const { esc, icon } = NK.h;
+    modalRoot(true).innerHTML = `
+      <div class="modal-backdrop" data-action="close-secondary-modal">
+        <div class="modal-panel modal-lg" data-stop-propagation="1" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <h2 class="modal-title">Đánh dấu lên ảnh${caption ? `: ${esc(caption)}` : ""}</h2>
+            <button type="button" class="icon-btn" data-action="close-secondary-modal">${icon("i-x")}</button>
+          </div>
+          <div class="modal-body">
+            <div class="btn-row" style="justify-content:space-between;margin-bottom:8px;gap:6px;">
+              <div class="chip-group">
+                <button type="button" class="chip selected" data-action="ann-tool" data-tool="circle">Khoanh tròn</button>
+                <button type="button" class="chip" data-action="ann-tool" data-tool="arrow">Mũi tên</button>
+                <button type="button" class="chip" data-action="ann-tool" data-tool="free">Vẽ tay</button>
+              </div>
+              <div class="btn-row" style="gap:6px;">
+                <button type="button" class="annotate-dot active" style="background:#EF4444;" data-action="ann-color" data-color="#EF4444" aria-label="Màu đỏ"></button>
+                <button type="button" class="annotate-dot" style="background:#FACC15;" data-action="ann-color" data-color="#FACC15" aria-label="Màu vàng"></button>
+                <button type="button" class="annotate-dot" style="background:#FFFFFF;" data-action="ann-color" data-color="#FFFFFF" aria-label="Màu trắng"></button>
+                <button type="button" class="btn btn-xs" data-action="ann-undo">Lùi nét</button>
+              </div>
+            </div>
+            <div class="annotate-canvas-wrap">
+              <canvas id="annotate-canvas"></canvas>
+            </div>
+            <div class="field-hint">Kéo ngón tay hoặc chuột lên ảnh để khoanh vị trí xe đỗ, cổng vào, WC...</div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm" data-action="close-secondary-modal">Hủy</button>
+            <button type="button" class="btn btn-sm btn-primary" data-action="ann-save">${icon("i-check", "icon-sm")} Lưu ảnh đã đánh dấu</button>
+          </div>
+        </div>
+      </div>
+    `;
+    const canvas = document.getElementById("annotate-canvas");
+    if (!canvas) return;
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 1280;
+      const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      canvas.width = Math.round((img.width || 1) * scale);
+      canvas.height = Math.round((img.height || 1) * scale);
+      annotateCtx = { photoId, prevDataUrl: dataUrl, canvas, img, tool: "circle", color: "#EF4444", strokes: [], activeStroke: null };
+      drawAnnotateCanvas();
+      const getPt = (e) => {
+        const r = canvas.getBoundingClientRect();
+        return {
+          x: (e.clientX - r.left) * (canvas.width / Math.max(1, r.width)),
+          y: (e.clientY - r.top) * (canvas.height / Math.max(1, r.height))
+        };
+      };
+      canvas.addEventListener("pointerdown", (e) => {
+        if (!annotateCtx) return;
+        canvas.setPointerCapture(e.pointerId);
+        const pt = getPt(e);
+        annotateCtx.activeStroke = { tool: annotateCtx.tool, color: annotateCtx.color, points: [pt] };
+        drawAnnotateCanvas();
+      });
+      canvas.addEventListener("pointermove", (e) => {
+        if (!annotateCtx || !annotateCtx.activeStroke) return;
+        annotateCtx.activeStroke.points.push(getPt(e));
+        drawAnnotateCanvas();
+      });
+      const finish = () => {
+        if (!annotateCtx || !annotateCtx.activeStroke) return;
+        if (annotateCtx.activeStroke.points.length > 1) annotateCtx.strokes.push(annotateCtx.activeStroke);
+        annotateCtx.activeStroke = null;
+        drawAnnotateCanvas();
+      };
+      canvas.addEventListener("pointerup", finish);
+      canvas.addEventListener("pointercancel", finish);
+    };
+    img.src = dataUrl;
+  }
+
+  function setAnnotateTool(tool) {
+    if (!annotateCtx) return;
+    annotateCtx.tool = tool;
+    document.querySelectorAll('[data-action="ann-tool"]').forEach((b) => b.classList.toggle("selected", b.getAttribute("data-tool") === tool));
+  }
+
+  function setAnnotateColor(color) {
+    if (!annotateCtx) return;
+    annotateCtx.color = color;
+    document.querySelectorAll('[data-action="ann-color"]').forEach((b) => b.classList.toggle("active", b.getAttribute("data-color") === color));
+  }
+
+  function undoAnnotateStroke() {
+    if (!annotateCtx) return;
+    annotateCtx.strokes.pop();
+    drawAnnotateCanvas();
+  }
+
+  function getAnnotateCtx() {
+    return annotateCtx;
+  }
+
   NK.modals = {
     closeModal,
     closeAllModals,
@@ -1631,7 +2022,10 @@
     openJsonImportWithPreview,
     getParsedJsonPreview,
     openTourEditModal,
+    openCloneTourModal,
     openEditDayModal,
+    openShiftDayModal,
+    openSwapDaysModal,
     openEditContactsModal,
     openEditFlightsModal,
     openDiffModal,
@@ -1640,9 +2034,15 @@
     openTimerModal,
     openGlobalSearchModal,
     openAddOptionModal,
+    openEditExpenseModal,
     openCurrencyModal,
     openAddIncidentModal,
     openAddContactModal,
-    openMoveDayReasonModal
+    openMoveDayReasonModal,
+    openPhotoAnnotateModal,
+    setAnnotateTool,
+    setAnnotateColor,
+    undoAnnotateStroke,
+    getAnnotateCtx
   };
 })(window);

@@ -79,6 +79,7 @@
               ${maps.isPinned ? `<span class="badge badge-success" style="font-size:10.5px;padding:1px 6px;">${icon("i-map-pin", "icon-sm")} ${maps.pinCount} ghim</span>` : ""}
               ${maps.google ? `<a class="btn btn-xs" href="${esc(maps.google)}" target="_blank" rel="noopener">Google</a>` : ""}
               ${maps.amap ? `<a class="btn btn-xs" href="${esc(maps.amap)}" target="_blank" rel="noopener">Amap</a>` : ""}
+              ${(maps.google || maps.amap) ? `<button type="button" class="btn btn-xs btn-ghost" data-action="copy-place-map-link" data-id="${esc(p.id)}" title="Copy link bản đồ gửi nhóm Zalo" aria-label="Copy link bản đồ">${icon("i-copy", "icon-sm")}</button>` : ""}
             </div>
             <span class="${stale ? "fw-600" : ""}" style="${stale ? "color:var(--warn);" : ""}">
               ${stale ? "⚠ " : ""}${esc(relativeTime(p.updatedAt))}
@@ -441,13 +442,22 @@
             ${icon("i-upload", "icon-sm")} Nhập / Khôi phục file (.json)
             <input type="file" accept=".json,application/json" class="sr-only" data-action="import-full-backup">
           </label>
+          ${(() => {
+            const meta = NK.db.getPreImportMeta ? NK.db.getPreImportMeta() : null;
+            if (!meta || !meta.savedAt) return "";
+            return `<button type="button" class="btn btn-sm btn-soft" data-action="restore-pre-import" title="Khôi phục bản tự chụp trước lần nhập JSON gần nhất">${icon("i-undo", "icon-sm")} Bản trước khi nhập (${esc(NK.h.fmtDateTime(meta.savedAt))})</button>`;
+          })()}
         </div>
-        <div class="field-hint">Tự động nhận diện cả 3 loại file <code>.json</code>: sao lưu toàn bộ (chọn gộp thêm hoặc thay thế), hồ sơ riêng 1 tour, và lịch trình tour mới.</div>
+        <div class="field-hint">Tự động nhận diện cả 3 loại file <code>.json</code> và luôn <strong>tự chụp 1 bản dự phòng</strong> trước khi nhập/thay thế.</div>
 
         <div class="divider"></div>
+        <div class="btn-row" style="justify-content:space-between;margin-bottom:8px;gap:6px;">
+          <span id="storage-stats-line" class="text-xs muted">Đang lưu: ${tours.length} tour · ${(state.places || []).length} điểm Kho · ${photoCount} ảnh</span>
+          <button type="button" class="btn btn-xs" data-action="cleanup-old-photos" title="Xóa ảnh cục bộ chỉ thuộc các tour đã kết thúc và đã quyết toán">${icon("i-trash", "icon-sm")} Dọn ảnh tour đã qua</button>
+        </div>
         <div class="btn-row" style="justify-content:space-between;">
           <div class="btn-row" style="gap:6px;">
-            <span class="badge badge-primary">Phiên bản ${esc(NK.APP_VERSION || "v9")}</span>
+            <span class="badge badge-primary">Phiên bản ${esc(NK.APP_VERSION || "v10")}</span>
             <button type="button" class="btn btn-xs" data-action="app-force-update">${icon("i-refresh", "icon-sm")} Cập nhật bản mới nhất</button>
           </div>
           <div class="btn-row" style="gap:6px;">
@@ -457,6 +467,37 @@
         </div>
         <div class="field-hint">Nút <strong>Cập nhật bản mới nhất</strong> chỉ xóa bộ nhớ đệm giao diện và tải lại — <strong>không</strong> làm mất tour, ảnh hay đăng nhập Supabase.</div>
       </section>
+
+      <!-- Trash bin (30 days) -->
+      ${(() => {
+        const trash = state.trash || [];
+        return `
+          <details class="fold" style="margin-bottom:12px;">
+            <summary>
+              <span>${icon("i-trash", "icon-sm")} <strong>Thùng rác tạm (giữ 30 ngày)</strong> <span class="text-xs muted">· ${trash.length} mục</span></span>
+            </summary>
+            <div class="fold-body" style="padding-top:8px;">
+              ${trash.length ? `
+                <div style="margin-bottom:8px;">
+                  ${trash.map((item) => `
+                    <div class="contact-row">
+                      <div style="min-width:0;flex:1;">
+                        <div class="fw-600 text-sm"><span class="badge" style="margin-right:4px;">${item.kind === "tour" ? "Tour" : "Điểm Kho"}</span>${esc(item.label)}</div>
+                        <div class="text-xs muted">${esc(item.meta || "")}${item.deletedAt ? ` · Xóa ${esc(NK.h.relativeTime(item.deletedAt))}` : ""}</div>
+                      </div>
+                      <div class="btn-row" style="gap:4px;flex-shrink:0;">
+                        <button type="button" class="btn btn-xs btn-primary" data-action="trash-restore" data-id="${esc(item.id)}">Khôi phục</button>
+                        <button type="button" class="btn btn-xs btn-danger" data-action="trash-delete" data-id="${esc(item.id)}">Xóa hẳn</button>
+                      </div>
+                    </div>
+                  `).join("")}
+                </div>
+                <button type="button" class="btn btn-xs btn-danger" data-action="trash-empty">Dọn sạch thùng rác</button>
+              ` : `<p class="text-xs muted" style="margin:0;">Thùng rác trống. Tour và điểm trong Kho khi xóa sẽ được giữ tạm 30 ngày tại đây.</p>`}
+            </div>
+          </details>
+        `;
+      })()}
 
       <!-- Cloud Sync (Supabase) -->
       <section class="card" id="sync-settings-card">

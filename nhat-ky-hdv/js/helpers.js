@@ -5,7 +5,7 @@
   "use strict";
 
   const NK = (global.NK = global.NK || {});
-  const APP_VERSION = "v9";
+  const APP_VERSION = "v10";
 
   const STOP_TYPES = {
     sight: { label: "Tham quan", icon: "i-map-pin", badge: "badge-sight" },
@@ -70,10 +70,20 @@
 
   const PIN_LABEL_OPTIONS = [
     "Cổng vào",
+    "Điểm thả khách",
+    "Điểm đón khách",
     "Chỗ xe đỗ",
     "Điểm tập trung",
     "Cửa khách sạn",
     "Lối vào WC"
+  ];
+
+  const RULE_TAG_OPTIONS = [
+    "Ăn mặc kín đáo",
+    "Cấm bật lửa",
+    "Cấm pin >20.000mAh",
+    "Cấm gậy selfie / flycam",
+    "Cấm chụp ảnh"
   ];
 
   const DEFAULT_CURRENCIES = ["VND", "RMB", "USD", "THB", "JPY", "KRW", "EUR"];
@@ -615,18 +625,150 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function toast(msg, ms) {
+  function toast(msg, opts) {
     const root = document.getElementById("toast-container");
     if (!root) return;
+    const isObj = opts && typeof opts === "object";
+    const ms = isObj ? (opts.duration || (opts.actionLabel ? 9000 : 2400)) : (opts || 2400);
     const el = document.createElement("div");
-    el.className = "toast";
-    el.textContent = msg;
-    root.appendChild(el);
-    setTimeout(() => {
+    el.className = isObj && opts.actionLabel ? "toast has-action" : "toast";
+    const span = document.createElement("span");
+    span.textContent = msg;
+    el.appendChild(span);
+    let timer = null;
+    const dismiss = () => {
+      if (timer) clearTimeout(timer);
       el.style.opacity = "0";
       el.style.transition = "opacity 0.2s";
       setTimeout(() => el.remove(), 220);
-    }, ms || 2400);
+    };
+    if (isObj && opts.actionLabel && typeof opts.onAction === "function") {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "toast-action-btn";
+      btn.textContent = opts.actionLabel;
+      btn.addEventListener("click", () => {
+        dismiss();
+        try { opts.onAction(); } catch (e) { console.error(e); }
+      });
+      el.appendChild(btn);
+    }
+    root.appendChild(el);
+    timer = setTimeout(dismiss, ms);
+  }
+
+  function shiftTimeString(timeStr, deltaMin) {
+    const s = String(timeStr || "").trim();
+    const d = Number(deltaMin) || 0;
+    if (!s || !d) return s;
+    return s.replace(/\b(\d{1,2}):(\d{2})\b/g, (_, hh, mm) => {
+      const total = (((parseInt(hh, 10) * 60 + parseInt(mm, 10) + d) % 1440) + 1440) % 1440;
+      const nh = String(Math.floor(total / 60)).padStart(2, "0");
+      const nm = String(total % 60).padStart(2, "0");
+      return `${nh}:${nm}`;
+    });
+  }
+
+  function getTourTzOffset(tour) {
+    if (tour && tour.tzOffset !== undefined && tour.tzOffset !== null && tour.tzOffset !== "" && !isNaN(Number(tour.tzOffset))) {
+      return Number(tour.tzOffset);
+    }
+    const pf = (tour && tour.finance && tour.finance.primaryForeign) || "RMB";
+    const map = {
+      RMB: 8, TWD: 8, HKD: 8, MOP: 8, SGD: 8, MYR: 8, PHP: 8,
+      JPY: 9, KRW: 9,
+      THB: 7, VND: 7, KHR: 7, LAK: 7, IDR: 7,
+      AUD: 10, EUR: 1, CHF: 1, GBP: 0, USD: -5, CAD: -5
+    };
+    return Object.prototype.hasOwnProperty.call(map, pf) ? map[pf] : 7;
+  }
+
+  function formatHmFromDate(date, tzOffset) {
+    const d = date instanceof Date ? date : new Date(date);
+    if (isNaN(d.getTime())) return "";
+    if (tzOffset !== undefined && tzOffset !== null && !isNaN(Number(tzOffset))) {
+      const shifted = new Date(d.getTime() + Number(tzOffset) * 3600000);
+      return `${String(shifted.getUTCHours()).padStart(2, "0")}:${String(shifted.getUTCMinutes()).padStart(2, "0")}`;
+    }
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+
+  function formatDualClock(tzOffset) {
+    const tz = Number(tzOffset);
+    if (isNaN(tz)) return "";
+    const now = new Date();
+    const localHm = formatHmFromDate(now, tz);
+    const vnHm = formatHmFromDate(now, 7);
+    const diff = tz - 7;
+    const diffStr = diff === 0 ? "cùng giờ" : `${diff > 0 ? "+" : ""}${diff}h`;
+    return `Địa phương ${localHm} · VN ${vnHm} (${diffStr})`;
+  }
+
+  function formatMapLinksCopy(stop) {
+    if (!stop) return "";
+    const name = stop.title || stop.localName || "Điểm hẹn";
+    const pins = getStopPins(stop);
+    const lines = [name];
+    if (stop.localName && stop.localName !== name) lines.push(stop.localName);
+    if (stop.localAddress) lines.push(stop.localAddress);
+    if (pins.length) {
+      pins.forEach((p) => {
+        const lk = pinMapLinks(p.lat, p.lng, `${stop.localName || name} - ${p.label}`.replace(/^\s*-\s*/, ""));
+        lines.push(`• ${p.label}:`);
+        lines.push(`  Google Maps: ${lk.google}`);
+        lines.push(`  Amap: ${lk.amap}`);
+      });
+    } else {
+      const lk = singleMapLinks(stop);
+      if (lk.google) lines.push(`Google Maps: ${lk.google}`);
+      if (lk.amap) lines.push(`Amap: ${lk.amap}`);
+    }
+    return lines.join("\n");
+  }
+
+  function generateIcs(opts) {
+    const o = opts || {};
+    const start = o.startDate instanceof Date ? o.startDate : new Date(o.startDate);
+    if (isNaN(start.getTime())) return "";
+    const end = o.endDate instanceof Date ? o.endDate : new Date(start.getTime() + (Number(o.durationMin) || 60) * 60000);
+    const fmtUtc = (d) => `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(d.getUTCDate()).padStart(2, "0")}T${String(d.getUTCHours()).padStart(2, "0")}${String(d.getUTCMinutes()).padStart(2, "0")}${String(d.getUTCSeconds()).padStart(2, "0")}Z`;
+    const escIcs = (s) => String(s || "").replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/,/g, "\\,").replace(/;/g, "\\;");
+    const lines = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//NhatKyHDV//TourReminder//VI",
+      "CALSCALE:GREGORIAN",
+      "METHOD:PUBLISH",
+      "BEGIN:VEVENT",
+      `UID:${uid("ics")}@nhatkyhdv`,
+      `DTSTAMP:${fmtUtc(new Date())}`,
+      `DTSTART:${fmtUtc(start)}`,
+      `DTEND:${fmtUtc(end)}`,
+      `SUMMARY:${escIcs(o.title || "Nhắc lịch tour")}`
+    ];
+    if (o.location) lines.push(`LOCATION:${escIcs(o.location)}`);
+    if (o.description) lines.push(`DESCRIPTION:${escIcs(o.description)}`);
+    const alarms = Array.isArray(o.alarms) ? o.alarms : [15];
+    alarms.forEach((m) => {
+      const mins = Math.max(0, Math.round(Number(m) || 0));
+      lines.push("BEGIN:VALARM", "ACTION:DISPLAY", `TRIGGER:-PT${mins}M`, `DESCRIPTION:${escIcs(o.title || "Nhắc lịch")}`, "END:VALARM");
+    });
+    lines.push("END:VEVENT", "END:VCALENDAR", "");
+    return lines.join("\r\n");
+  }
+
+  function csvEscape(val) {
+    const s = val === null || val === undefined ? "" : String(val);
+    if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+    return s;
+  }
+
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`;
   }
 
   function createEmptyStop(type, partial) {
@@ -649,6 +791,7 @@
       wcNote: "",
       notes: "",
       rules: "",
+      ruleTags: [],
       ticketing: "",
       hours: "",
       bestTime: "",
@@ -664,6 +807,9 @@
       isPlanB: false,
       // Hotel specific
       distanceCenter: "",
+      hotelWifi: "",
+      hotelBreakfast: "",
+      hotelCheckout: "",
       hotelGuestNotes: "",
       pros: "",
       cons: "",
@@ -675,6 +821,8 @@
       airline: "",
       flightNo: "",
       terminal: "",
+      flightGate: "",
+      flightBelt: "",
       aircraftMaker: "",
       aircraftModel: "",
       baggage: "",
@@ -695,6 +843,8 @@
       rating: 0,
       preference: "", // "good" | "avoid" | ""
       tags: [],
+      shopMinMins: 60,
+      shopStartIso: "",
       photos: [], // [{ id, caption, tag, createdAt }]
       gps: null, // { lat, lng, label, savedAt } (legacy primary pin)
       gpsPins: [], // [{ id, label, lat, lng, savedAt }]
@@ -1005,6 +1155,7 @@
   NK.FLIGHT_SERVICE_OPTIONS = FLIGHT_SERVICE_OPTIONS;
   NK.HOTEL_PHOTO_CHECKS = HOTEL_PHOTO_CHECKS;
   NK.PIN_LABEL_OPTIONS = PIN_LABEL_OPTIONS;
+  NK.RULE_TAG_OPTIONS = RULE_TAG_OPTIONS;
   NK.DEFAULT_CURRENCIES = DEFAULT_CURRENCIES;
   NK.EXTRA_CURRENCY_PRESETS = EXTRA_CURRENCY_PRESETS;
   NK.CURRENCY_LABELS = CURRENCY_LABELS;
@@ -1041,6 +1192,14 @@
     copyText,
     downloadFile,
     toast,
+    shiftTimeString,
+    getTourTzOffset,
+    formatHmFromDate,
+    formatDualClock,
+    formatMapLinksCopy,
+    generateIcs,
+    csvEscape,
+    formatBytes,
     createEmptyStop,
     guessStopType,
     parseTextItinerary,
