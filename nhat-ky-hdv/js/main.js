@@ -1,0 +1,2053 @@
+/* ==========================================================================
+   main.js — Bootstrapping, event delegation, voice input, timer & SW setup
+   ========================================================================== */
+(function (global) {
+  "use strict";
+
+  const NK = (global.NK = global.NK || {});
+  let timerInterval = null;
+  let activeRecognition = null;
+
+  /* ---------- Theme ---------- */
+  function applyTheme(theme) {
+    const t = theme === "dark" ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", t);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", t === "dark" ? "#101214" : "#1E3A5F");
+    const useEl = document.querySelector("#theme-icon use");
+    if (useEl) useEl.setAttribute("href", t === "dark" ? "#i-sun" : "#i-moon");
+  }
+
+  /* ---------- Timer ---------- */
+  function startTimer(minutes, label) {
+    const sec = Math.max(1, Math.round(Number(minutes) * 60));
+    const t = NK.ui.timer;
+    t.remainingSec = sec;
+    t.running = true;
+    t.label = (label || t.label || "Tập trung đoàn").trim();
+    t.endAt = Date.now() + sec * 1000;
+    ensureTimerLoop();
+    updateTimerBanner();
+    NK.store.notify();
+    NK.h.toast(`Đã hẹn giờ ${minutes} phút (${t.label}).`);
+  }
+
+  function toggleTimer() {
+    const t = NK.ui.timer;
+    if (t.remainingSec <= 0) return;
+    if (t.running) {
+      t.remainingSec = Math.max(0, Math.ceil((t.endAt - Date.now()) / 1000));
+      t.running = false;
+    } else {
+      t.running = true;
+      t.endAt = Date.now() + t.remainingSec * 1000;
+      ensureTimerLoop();
+    }
+    updateTimerBanner();
+    NK.store.notify();
+  }
+
+  function stopTimer() {
+    const t = NK.ui.timer;
+    t.remainingSec = 0;
+    t.running = false;
+    t.endAt = 0;
+    if (timerInterval) {
+      clearInterval(timerInterval);
+      timerInterval = null;
+    }
+    updateTimerBanner();
+    NK.store.notify();
+  }
+
+  function ensureTimerLoop() {
+    if (timerInterval) return;
+    timerInterval = setInterval(() => {
+      const t = NK.ui.timer;
+      if (!t.running) return;
+      const rem = Math.ceil((t.endAt - Date.now()) / 1000);
+      if (rem <= 0) {
+        t.remainingSec = 0;
+        t.running = false;
+        updateTimerBanner();
+        NK.h.toast(`Hết giờ hẹn: ${t.label}!`, 6000);
+        try {
+          if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 300]);
+        } catch (_) {}
+        if (NK.ui.tab === "today") renderApp();
+      } else {
+        t.remainingSec = rem;
+        updateTimerBanner();
+      }
+    }, 1000);
+  }
+
+  function updateTimerBanner() {
+    const el = document.getElementById("timer-banner");
+    if (!el) return;
+    const t = NK.ui.timer;
+    if (!t.running && t.remainingSec <= 0) {
+      el.classList.add("hidden");
+      document.body.classList.remove("has-timer");
+      return;
+    }
+    document.body.classList.add("has-timer");
+    el.classList.remove("hidden");
+    el.classList.toggle("urgent", t.remainingSec <= 300);
+    el.innerHTML = `
+      <span>${NK.h.esc(t.label)}: <strong class="num">${NK.h.fmtCountdown(t.remainingSec)}</strong></span>
+      <button type="button" class="timer-banner-btn" data-action="timer-toggle">${t.running ? "Tạm dừng" : "Tiếp tục"}</button>
+      <button type="button" class="timer-banner-btn" data-action="timer-stop">Tắt</button>
+    `;
+  }
+
+  /* ---------- Voice Input for Expenses ---------- */
+  function toggleVoiceExpense() {
+    const btn = document.getElementById("btn-exp-voice");
+    const SR = global.SpeechRecognition || global.webkitSpeechRecognition;
+    if (!SR) {
+      NK.h.toast("Trình duyệt này chưa hỗ trợ ghi âm trực tiếp — hãy bấm micro trên bàn phím điện thoại.");
+      const smart = document.getElementById("exp-smart");
+      if (smart) smart.focus();
+      return;
+    }
+    if (activeRecognition) {
+      try { activeRecognition.stop(); } catch (_) {}
+      activeRecognition = null;
+      if (btn) btn.classList.remove("listening");
+      return;
+    }
+    const rec = new SR();
+    rec.lang = "vi-VN";
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    activeRecognition = rec;
+    if (btn) btn.classList.add("listening");
+    NK.h.toast("Đang nghe... hãy nói VD: \"Nước suối 150 tệ\"");
+
+    rec.onresult = (event) => {
+      const transcript = event.results[0] && event.results[0][0] ? event.results[0][0].transcript : "";
+      const smart = document.getElementById("exp-smart");
+      if (smart && transcript) {
+        smart.value = transcript;
+        applySmartExpenseToInputs(transcript);
+      }
+    };
+    rec.onerror = () => {
+      NK.h.toast("Không nhận được giọng nói, vui lòng thử lại hoặc gõ tay.");
+    };
+    rec.onend = () => {
+      activeRecognition = null;
+      const b = document.getElementById("btn-exp-voice");
+      if (b) b.classList.remove("listening");
+    };
+    try { rec.start(); } catch (_) {
+      activeRecognition = null;
+      if (btn) btn.classList.remove("listening");
+    }
+  }
+
+  function applySmartExpenseToInputs(text) {
+    const tour = NK.store.getActiveTour();
+    const defCur = (tour && tour.finance.primaryForeign) || "VND";
+    const parsed = NK.h.parseSmartExpense(text, defCur);
+    const amtEl = document.getElementById("exp-amount");
+    const curEl = document.getElementById("exp-currency");
+    const noteEl = document.getElementById("exp-note");
+    if (amtEl && parsed.amount > 0) amtEl.value = parsed.amount;
+    if (curEl && parsed.currency) curEl.value = parsed.currency;
+    if (noteEl) noteEl.value = parsed.note;
+  }
+
+  /* ---------- Render App ---------- */
+  function renderApp() {
+    const state = NK.store.getState();
+    if (!state) return;
+    applyTheme(state.theme);
+
+    const tour = NK.store.getActiveTour();
+    const titleEl = document.getElementById("topbar-tour-title");
+    if (titleEl) {
+      titleEl.textContent = tour ? tour.title : "Chưa có tour — Tạo mới";
+    }
+
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-tab") === NK.ui.tab);
+    });
+
+    const main = document.getElementById("app-main");
+    if (!main) return;
+
+    const tab = NK.ui.tab;
+    let html = "";
+    if (tab === "today") html = NK.views.renderToday();
+    else if (tab === "itinerary") html = NK.views.renderItinerary();
+    else if (tab === "ops") html = NK.views.renderOps();
+    else if (tab === "finance") html = NK.views.renderFinance();
+    else if (tab === "vault") html = NK.views.renderVault();
+
+    main.innerHTML = html;
+    NK.db.hydratePhotoElements(main);
+    updateTimerBanner();
+    updateSyncIndicator();
+  }
+
+  function updateSyncIndicator(snap) {
+    const dot = document.getElementById("sync-dot");
+    const btn = document.getElementById("btn-sync-now");
+    if (!dot || !btn || !NK.sync) return;
+    const st = snap || NK.sync.getStatus();
+    dot.className = "sync-dot";
+    if (!st.signedIn) {
+      dot.classList.add("hidden");
+      btn.title = "Đồng bộ đám mây (chưa kết nối — bấm để thiết lập)";
+    } else if (st.state === "syncing") {
+      dot.classList.add("syncing");
+      btn.title = "Đang đồng bộ đám mây...";
+    } else if (st.state === "error") {
+      dot.classList.add("err");
+      btn.title = "Lỗi đồng bộ: " + (st.message || "");
+    } else if (!st.online) {
+      dot.classList.add("off");
+      btn.title = "Đang offline — sẽ tự đồng bộ khi có mạng";
+    } else {
+      dot.classList.add("ok");
+      btn.title = (st.message || "Đã kết nối đồng bộ") + " — bấm để đồng bộ ngay";
+    }
+    const card = document.getElementById("sync-settings-card");
+    if (card && NK.views && NK.views.renderSyncCardInner && !card.contains(document.activeElement)) {
+      card.innerHTML = NK.views.renderSyncCardInner();
+    }
+  }
+
+  /* ---------- Photo Upload Helpers ---------- */
+  async function handleFilesToPhotoIds(files, defaultCaption) {
+    const list = Array.from(files || []);
+    const out = [];
+    for (const file of list) {
+      if (!file.type || !file.type.startsWith("image/")) continue;
+      try {
+        const { dataUrl } = await NK.h.compressImage(file, 1280, 0.72);
+        const id = NK.h.uid("ph");
+        await NK.db.savePhoto(id, dataUrl);
+        out.push({
+          id,
+          caption: defaultCaption || "",
+          createdAt: new Date().toISOString()
+        });
+      } catch (e) {
+        NK.h.toast("Không xử lý được 1 ảnh: " + e.message);
+      }
+    }
+    return out;
+  }
+
+  /* ---------- Create Tour Helper ---------- */
+  function finishCreateTour(newTour) {
+    const matched = NK.store.enrichTourFromPlaces(newTour);
+    NK.store.mutate((s) => {
+      s.tours.unshift(newTour);
+      s.activeTourId = newTour.id;
+    });
+    NK.ui.tab = "itinerary";
+    NK.ui.reorderMode = false;
+    NK.modals.closeModal();
+    renderApp();
+    NK.h.toast(matched > 0
+      ? `Đã tạo tour mới và tự nạp ghi chú cũ cho ${matched} điểm từ Kho cá nhân!`
+      : "Đã tạo tour mới thành công.");
+  }
+
+  /* ---------- Click Delegation ---------- */
+  document.addEventListener("click", async (e) => {
+    const el = e.target.closest("[data-action]");
+    if (!el) return;
+
+    const action = el.getAttribute("data-action");
+    // Ignore actions that are exclusively form/change/input triggers
+    if (["add-task-form", "set-group-count-form", "update-group-field", "update-equip-field",
+      "update-tip-config", "update-opt-pax", "update-cash", "update-finance-field", "update-rate",
+      "add-expense-form", "kb-search", "kb-city", "kb-pref", "update-post-review", "contact-city",
+      "upload-quick-doc", "rename-quick-doc", "upload-expense-photo", "import-full-backup",
+      "move-stop-day", "ed-upload-photos", "ed-photo-caption", "ed-save-form", "tc-submit-form",
+      "tc-submit-paste", "tc-submit-json", "tc-json-file", "te-submit", "save-day-form",
+      "save-contacts-form", "save-flights-form", "zalo-change-day", "save-quick-note-form",
+      "timer-custom-form", "save-option-form", "save-incident-form", "save-contact-form",
+      "confirm-move-day", "toggle-task", "toggle-group-boarded", "toggle-group-tip",
+      "toggle-opt-join", "toggle-opt-paid", "toggle-quick-note",
+      "sync-auth-form", "sync-toggle-auto"].includes(action)) {
+      if (action === "move-stop-day") e.stopPropagation();
+      return;
+    }
+
+    // Prevent clicking nested button or backdrop children from accidentally firing parent actions
+    const isBackdropClose = ["close-modal", "close-secondary-modal", "close-lightbox", "cancel-move-day"].includes(action);
+    if (isBackdropClose) {
+      if (e.target !== el && !el.classList.contains("icon-btn") && !el.classList.contains("btn")) return;
+    } else if (action === "open-stop" && e.target.closest(".stop-reorder-bar")) {
+      return;
+    } else if (el.tagName === "BUTTON" || el.tagName === "A") {
+      e.stopPropagation();
+    }
+
+    const store = NK.store;
+    const ui = NK.ui;
+    const modals = NK.modals;
+    const h = NK.h;
+    const tour = store.getActiveTour();
+
+    switch (action) {
+      case "go-tab":
+        ui.tab = el.getAttribute("data-tab") || "today";
+        ui.reorderMode = false;
+        renderApp();
+        window.scrollTo({ top: 0, behavior: "instant" });
+        break;
+
+      case "go-groups-board":
+        ui.tab = "ops";
+        ui.opsSub = "groups";
+        ui.headcountByGroup = true;
+        renderApp();
+        break;
+
+      case "select-day":
+        if (!tour) return;
+        store.mutate(() => { tour.activeDayIndex = Number(el.getAttribute("data-day")) || 0; });
+        break;
+
+      case "add-day":
+        if (!tour) return;
+        store.mutate(() => {
+          const n = tour.days.length + 1;
+          tour.days.push({ id: h.uid("day"), title: `Ngày ${n}`, subtitle: "", dayAlert: "", stops: [] });
+          tour.activeDayIndex = n - 1;
+        });
+        h.toast(`Đã thêm Ngày ${tour.days.length}.`);
+        break;
+
+      case "open-edit-day":
+        modals.openEditDayModal(Number(el.getAttribute("data-day")) || 0);
+        break;
+
+      case "delete-day": {
+        if (!tour || tour.days.length <= 1) return;
+        const idx = Number(el.getAttribute("data-day"));
+        if (!confirm(`Xóa "${tour.days[idx].title}" và toàn bộ các điểm trong ngày này?`)) return;
+        store.mutate(() => {
+          tour.days.splice(idx, 1);
+          if (tour.activeDayIndex >= tour.days.length) tour.activeDayIndex = tour.days.length - 1;
+        });
+        modals.closeModal();
+        h.toast("Đã xóa ngày.");
+        break;
+      }
+
+      case "toggle-reorder":
+        ui.reorderMode = !ui.reorderMode;
+        renderApp();
+        break;
+
+      case "move-stop": {
+        if (!tour) return;
+        const dIdx = Number(el.getAttribute("data-day"));
+        const sIdx = Number(el.getAttribute("data-index"));
+        const dir = Number(el.getAttribute("data-dir"));
+        store.mutate(() => { store.moveStopInDay(tour, dIdx, sIdx, dir); });
+        break;
+      }
+
+      case "fill-mv-reason": {
+        const inp = document.getElementById("mv-reason-input");
+        if (inp) inp.value = el.getAttribute("data-val") || "";
+        break;
+      }
+
+      case "cancel-move-day":
+        modals.closeModal(true);
+        renderApp(); // Restore select dropdown value
+        break;
+
+      case "toggle-itin-panel": {
+        const p = el.getAttribute("data-panel");
+        ui.itineraryPanel = ui.itineraryPanel === p ? "" : p;
+        renderApp();
+        break;
+      }
+
+      case "open-stop": {
+        const dIdx = Number(el.getAttribute("data-day"));
+        const sId = el.getAttribute("data-stop");
+        modals.openStopEditor("stop", dIdx, sId);
+        break;
+      }
+
+      case "open-add-stop": {
+        const dIdx = Number(el.getAttribute("data-day"));
+        modals.openStopEditor("stop", dIdx, null, "sight");
+        break;
+      }
+
+      case "cycle-stop-status": {
+        if (!tour) return;
+        const dIdx = Number(el.getAttribute("data-day"));
+        const sId = el.getAttribute("data-stop");
+        const day = tour.days[dIdx];
+        const stop = day && day.stops.find((x) => x.id === sId);
+        if (!stop) return;
+        store.mutate(() => {
+          if (stop.status === "pending" || !stop.status) {
+            stop.status = "current";
+            if (!stop.actualStartTime) stop.actualStartTime = h.nowTimeStr();
+          } else if (stop.status === "current") {
+            stop.status = "done";
+            if (!stop.actualStartTime) stop.actualStartTime = h.nowTimeStr();
+            stop.actualEndTime = h.nowTimeStr();
+          } else {
+            stop.status = "pending";
+          }
+          stop.updatedAt = new Date().toISOString();
+        });
+        break;
+      }
+
+      case "show-address-card": {
+        if (!tour) return;
+        const dIdx = Number(el.getAttribute("data-day"));
+        const sId = el.getAttribute("data-stop");
+        const stop = tour.days[dIdx] && tour.days[dIdx].stops.find((x) => x.id === sId);
+        if (stop) modals.openAddressCard(stop);
+        break;
+      }
+
+      /* --- Quick Tools --- */
+      case "timer-start":
+        startTimer(Number(el.getAttribute("data-min")) || 30);
+        break;
+      case "timer-toggle":
+        toggleTimer();
+        break;
+      case "timer-stop":
+        stopTimer();
+        modals.closeModal();
+        break;
+      case "open-timer-modal":
+        modals.openTimerModal();
+        break;
+      case "adj-headcount": {
+        if (!tour) return;
+        const delta = Number(el.getAttribute("data-delta")) || 0;
+        store.mutate(() => {
+          ui.headcountByGroup = false;
+          tour.headcountManual = Math.max(0, (Number(tour.headcountManual) || 0) + delta);
+        });
+        break;
+      }
+      case "adj-luggage": {
+        if (!tour) return;
+        const delta = Number(el.getAttribute("data-delta")) || 0;
+        store.mutate(() => {
+          tour.luggageCount = Math.max(0, (Number(tour.luggageCount) || 0) + delta);
+        });
+        break;
+      }
+
+      /* --- Quick Notes --- */
+      case "open-quick-note":
+        modals.openQuickNoteModal();
+        break;
+      case "delete-quick-note": {
+        if (!tour) return;
+        const id = el.getAttribute("data-id");
+        const refresh = el.getAttribute("data-refresh-modal");
+        store.mutate(() => {
+          tour.quickNotes = (tour.quickNotes || []).filter((n) => n.id !== id);
+        });
+        if (refresh === "qn") modals.openQuickNoteModal();
+        break;
+      }
+
+      /* --- Tour Manager / Create / Clone / Delete --- */
+      case "open-tour-manager":
+        modals.openTourManager();
+        break;
+      case "open-tour-create":
+        modals.openTourCreateModal("form");
+        break;
+      case "tc-set-tab":
+        modals.setTourCreateTab(el.getAttribute("data-tab"));
+        break;
+      case "open-tour-edit":
+        modals.openTourEditModal(el.getAttribute("data-id"));
+        break;
+      case "switch-tour": {
+        const id = el.getAttribute("data-id");
+        store.mutate((s) => { s.activeTourId = id; });
+        ui.reorderMode = false;
+        modals.closeAllModals();
+        ui.tab = "today";
+        renderApp();
+        break;
+      }
+      case "clone-tour": {
+        const id = el.getAttribute("data-id");
+        const src = store.getState().tours.find((x) => x.id === id);
+        if (!src) return;
+        const cloned = h.cloneDeep(src);
+        cloned.id = h.uid("tour");
+        cloned.title = `${src.title} (Bản sao)`;
+        cloned.departureDate = h.todayIso();
+        cloned.activeDayIndex = 0;
+        cloned.changeLog = [];
+        cloned.incidents = [];
+        cloned.quickNotes = [];
+        cloned.postReview = { issues: "", lessons: "", vehicleNotes: "", vehicleRating: 0 };
+        cloned.days.forEach((d) => {
+          d.id = h.uid("day");
+          d.stops.forEach((s) => {
+            s.id = h.uid("st");
+            s.status = "pending";
+            s.actualStartTime = "";
+            s.actualEndTime = "";
+          });
+        });
+        cloned.originalDays = cloned.days.map((d) => ({
+          id: d.id, title: d.title, stops: d.stops.map((s) => ({ id: s.id, title: s.title, type: s.type, time: s.time }))
+        }));
+        ["pre", "during", "post"].forEach((k) => {
+          (cloned.checklists[k] || []).forEach((tk) => { tk.done = false; });
+        });
+        cloned.groups = [];
+        cloned.options = [];
+        cloned.headcountManual = 0;
+        cloned.luggageCount = 0;
+        cloned.equipment.issued = 0;
+        cloned.equipment.returned = 0;
+        cloned.finance.startCash = { VND: 0, RMB: 0, USD: 0 };
+        cloned.finance.endCash = { VND: 0, RMB: 0, USD: 0 };
+        cloned.finance.incomeFeeVnd = 0;
+        cloned.finance.incomeTipVnd = 0;
+        cloned.finance.incomeOtherVnd = 0;
+        cloned.finance.settled = false;
+        cloned.finance.expenses = [];
+        cloned.createdAt = new Date().toISOString();
+        store.mutate((s) => {
+          s.tours.unshift(cloned);
+          s.activeTourId = cloned.id;
+        });
+        modals.closeModal();
+        h.toast("Đã nhân bản tour — giữ nguyên lịch trình & ghi chú cũ!");
+        break;
+      }
+      case "delete-tour": {
+        const id = el.getAttribute("data-id");
+        const src = store.getState().tours.find((x) => x.id === id);
+        if (!src) return;
+        if (!confirm(`Xóa tour "${src.title}"? (Các điểm đã lưu vào Kho cá nhân vẫn được giữ lại.)`)) return;
+        store.mutate((s) => {
+          store.recordDeleted("tours", id);
+          s.tours = s.tours.filter((x) => x.id !== id);
+          if (s.activeTourId === id) s.activeTourId = s.tours[0] ? s.tours[0].id : null;
+        });
+        modals.openTourManager();
+        h.toast("Đã xóa tour.");
+        break;
+      }
+      case "load-sample-tour": {
+        const sample = NK.db.createSampleState();
+        const t = sample.tours[0];
+        store.mutate((s) => {
+          s.tours.unshift(t);
+          s.activeTourId = t.id;
+          for (const pl of sample.places) {
+            if (!store.findMatchingPlace(pl)) s.places.push(pl);
+          }
+        });
+        ui.tab = "today";
+        renderApp();
+        h.toast("Đã tải tour mẫu.");
+        break;
+      }
+
+      /* --- Contacts / Flights / QuickDocs / Diff / Zalo --- */
+      case "open-edit-contacts":
+        modals.openEditContactsModal();
+        break;
+      case "open-edit-flights":
+        modals.openEditFlightsModal();
+        break;
+      case "delete-quick-doc": {
+        if (!tour) return;
+        const pid = el.getAttribute("data-photo-id");
+        store.mutate(() => { tour.quickDocs = (tour.quickDocs || []).filter((p) => p.id !== pid); });
+        break;
+      }
+      case "open-diff-modal":
+        modals.openDiffModal();
+        break;
+      case "reset-orig-snapshot":
+        if (!tour) return;
+        if (!confirm("Đặt lịch trình hiện tại làm bản gốc để đối chiếu từ bây giờ?")) return;
+        store.mutate(() => {
+          tour.originalDays = tour.days.map((d) => ({
+            id: d.id, title: d.title, stops: d.stops.map((s) => ({ id: s.id, title: s.title, type: s.type, time: s.time }))
+          }));
+          tour.changeLog = [];
+        });
+        modals.openDiffModal();
+        h.toast("Đã cập nhật bản gốc.");
+        break;
+      case "open-zalo-brief":
+        modals.openZaloBriefModal(Number(el.getAttribute("data-day")) || 0);
+        break;
+      case "copy-zalo-text": {
+        const ta = document.getElementById("zalo-text");
+        if (ta) await h.copyText(ta.value, "Đã copy tin nhắn — dán thẳng vào nhóm Zalo!");
+        break;
+      }
+
+      /* --- Stop / Place Editor Actions --- */
+      case "ed-set-type": {
+        const ctx = modals.getEditorCtx();
+        if (!ctx) return;
+        modals.syncDraftFromForm();
+        ctx.draft.type = el.getAttribute("data-val");
+        if (ctx.mode === "stop") {
+          ctx.syncToKb = ["sight", "hotel", "meal", "rest"].includes(ctx.draft.type);
+        }
+        modals.renderStopEditor();
+        break;
+      }
+      case "ed-toggle-arr": {
+        const ctx = modals.getEditorCtx();
+        if (!ctx) return;
+        modals.syncDraftFromForm();
+        const f = el.getAttribute("data-field");
+        const val = el.getAttribute("data-val");
+        const arr = Array.isArray(ctx.draft[f]) ? ctx.draft[f].slice() : [];
+        const i = arr.indexOf(val);
+        if (i >= 0) arr.splice(i, 1);
+        else {
+          if (f === "docs" && val === "Không cần") arr.length = 0;
+          else if (f === "docs") {
+            const ni = arr.indexOf("Không cần");
+            if (ni >= 0) arr.splice(ni, 1);
+          }
+          arr.push(val);
+        }
+        ctx.draft[f] = arr;
+        modals.renderStopEditor();
+        break;
+      }
+      case "ed-set-val": {
+        const ctx = modals.getEditorCtx();
+        if (!ctx) return;
+        modals.syncDraftFromForm();
+        ctx.draft[el.getAttribute("data-field")] = el.getAttribute("data-val");
+        modals.renderStopEditor();
+        break;
+      }
+      case "ed-set-rating": {
+        const ctx = modals.getEditorCtx();
+        if (!ctx) return;
+        modals.syncDraftFromForm();
+        ctx.draft.rating = Number(el.getAttribute("data-val")) || 0;
+        modals.renderStopEditor();
+        break;
+      }
+      case "ed-trigger-camera": {
+        const ctx = modals.getEditorCtx();
+        if (ctx) ctx.pendingPhotoCaption = "";
+        const inp = document.getElementById("ed-camera-input");
+        if (inp) inp.click();
+        break;
+      }
+      case "ed-trigger-gallery": {
+        const ctx = modals.getEditorCtx();
+        if (ctx) ctx.pendingPhotoCaption = "";
+        const inp = document.getElementById("ed-gallery-input");
+        if (inp) inp.click();
+        break;
+      }
+      case "ed-capture-labeled": {
+        const ctx = modals.getEditorCtx();
+        if (ctx) ctx.pendingPhotoCaption = el.getAttribute("data-caption") || "";
+        const inp = document.getElementById("ed-camera-input");
+        if (inp) inp.click();
+        break;
+      }
+      case "ed-del-photo": {
+        const ctx = modals.getEditorCtx();
+        if (!ctx) return;
+        modals.syncDraftFromForm();
+        const pid = el.getAttribute("data-photo-id");
+        ctx.draft.photos = (ctx.draft.photos || []).filter((p) => p.id !== pid);
+        modals.renderStopEditor();
+        break;
+      }
+      case "ed-pin-gps": {
+        const ctx = modals.getEditorCtx();
+        if (!ctx) return;
+        if (!navigator.geolocation) {
+          h.toast("Thiết bị không hỗ trợ định vị GPS.");
+          return;
+        }
+        h.toast("Đang lấy tọa độ GPS...");
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            modals.syncDraftFromForm();
+            ctx.draft.gps = {
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+              savedAt: new Date().toISOString()
+            };
+            modals.renderStopEditor();
+            h.toast("Đã lưu tọa độ vị trí hiện tại.");
+          },
+          () => h.toast("Không lấy được GPS (hãy kiểm tra quyền vị trí)."),
+          { enableHighAccuracy: true, timeout: 10000 }
+        );
+        break;
+      }
+      case "ed-clear-gps": {
+        const ctx = modals.getEditorCtx();
+        if (!ctx) return;
+        modals.syncDraftFromForm();
+        ctx.draft.gps = null;
+        modals.renderStopEditor();
+        break;
+      }
+      case "ed-apply-kb": {
+        const ctx = modals.getEditorCtx();
+        if (!ctx) return;
+        modals.syncDraftFromForm();
+        const pid = el.getAttribute("data-place-id");
+        const place = store.getState().places.find((p) => p.id === pid);
+        if (place) {
+          store.applyPlaceToStop(ctx.draft, place, false);
+          modals.renderStopEditor();
+          h.toast("Đã nạp ghi chú & ảnh cũ từ Kho cá nhân.");
+        }
+        break;
+      }
+      case "ed-show-address-card": {
+        modals.syncDraftFromForm();
+        const ctx = modals.getEditorCtx();
+        if (ctx) modals.openAddressCard(ctx.draft);
+        break;
+      }
+      case "ed-copy-stop": {
+        modals.syncDraftFromForm();
+        const ctx = modals.getEditorCtx();
+        if (ctx) await h.copyText(store.formatStopCopy(ctx.draft), "Đã copy thông tin điểm!");
+        break;
+      }
+      case "ed-delete": {
+        const ctx = modals.getEditorCtx();
+        if (!ctx || ctx.isNew) return;
+        if (!confirm(`Xóa "${ctx.draft.title}"?`)) return;
+        if (ctx.mode === "place") {
+          store.mutate((s) => {
+            store.recordDeleted("places", ctx.draft.id);
+            s.places = s.places.filter((p) => p.id !== ctx.draft.id);
+          });
+        } else if (tour) {
+          store.mutate(() => {
+            const d = tour.days[ctx.dayIndex];
+            if (d) d.stops = d.stops.filter((x) => x.id !== ctx.draft.id);
+          });
+        }
+        modals.closeModal();
+        h.toast("Đã xóa.");
+        break;
+      }
+
+      /* --- Ops: Checklist --- */
+      case "set-ops-sub":
+        ui.opsSub = el.getAttribute("data-sub");
+        renderApp();
+        break;
+      case "move-task": {
+        if (!tour) return;
+        const stg = el.getAttribute("data-stage");
+        const idx = Number(el.getAttribute("data-index"));
+        const dir = Number(el.getAttribute("data-dir"));
+        const arr = tour.checklists[stg];
+        if (!arr || idx + dir < 0 || idx + dir >= arr.length) return;
+        store.mutate(() => {
+          const [it] = arr.splice(idx, 1);
+          arr.splice(idx + dir, 0, it);
+        });
+        break;
+      }
+      case "edit-task": {
+        if (!tour) return;
+        const stg = el.getAttribute("data-stage");
+        const id = el.getAttribute("data-id");
+        const item = (tour.checklists[stg] || []).find((x) => x.id === id);
+        if (!item) return;
+        const next = prompt("Sửa nội dung đầu việc:", item.text);
+        if (next === null || !next.trim()) return;
+        store.mutate(() => { item.text = next.trim(); });
+        break;
+      }
+      case "delete-task": {
+        if (!tour) return;
+        const stg = el.getAttribute("data-stage");
+        const id = el.getAttribute("data-id");
+        store.mutate(() => {
+          tour.checklists[stg] = (tour.checklists[stg] || []).filter((x) => x.id !== id);
+        });
+        break;
+      }
+      case "pin-task-template": {
+        if (!tour) return;
+        const stg = el.getAttribute("data-stage");
+        const id = el.getAttribute("data-id");
+        const item = (tour.checklists[stg] || []).find((x) => x.id === id);
+        if (!item) return;
+        let added = false;
+        store.mutate((s) => {
+          s.checklistTemplate = s.checklistTemplate || NK.db.defaultChecklistTemplate();
+          const arr = Array.isArray(s.checklistTemplate[stg]) ? s.checklistTemplate[stg].slice() : [];
+          const k = h.normalizeKey(item.text);
+          const idx = arr.findIndex((t) => h.normalizeKey(t) === k);
+          if (idx >= 0) {
+            arr.splice(idx, 1);
+            added = false;
+          } else {
+            arr.push(item.text);
+            added = true;
+          }
+          s.checklistTemplate[stg] = arr;
+          s.templateUpdatedAt = new Date().toISOString();
+        });
+        h.toast(added ? `Đã lưu "${item.text}" vào mẫu hệ thống!` : `Đã bỏ "${item.text}" khỏi mẫu hệ thống.`);
+        break;
+      }
+      case "save-stage-template": {
+        if (!tour) return;
+        const stg = el.getAttribute("data-stage");
+        const names = { pre: "Trước tour", during: "Trong tour", post: "Sau tour" };
+        store.mutate((s) => {
+          s.checklistTemplate = s.checklistTemplate || NK.db.defaultChecklistTemplate();
+          s.checklistTemplate[stg] = (tour.checklists[stg] || []).map((x) => x.text);
+          s.templateUpdatedAt = new Date().toISOString();
+        });
+        h.toast(`Đã lưu danh sách "${names[stg] || stg}" làm mẫu hệ thống!`);
+        break;
+      }
+      case "save-checklist-template": {
+        if (!tour) return;
+        store.mutate((s) => {
+          s.checklistTemplate = {
+            pre: (tour.checklists.pre || []).map((x) => x.text),
+            during: (tour.checklists.during || []).map((x) => x.text),
+            post: (tour.checklists.post || []).map((x) => x.text)
+          };
+          s.templateUpdatedAt = new Date().toISOString();
+        });
+        h.toast("Đã lưu toàn bộ 3 giai đoạn làm mẫu hệ thống cho các tour sau!");
+        break;
+      }
+      case "merge-checklist-template": {
+        if (!tour) return;
+        let addedCount = 0;
+        store.mutate((s) => {
+          const tpl = s.checklistTemplate || NK.db.defaultChecklistTemplate();
+          ["pre", "during", "post"].forEach((k) => {
+            const cur = tour.checklists[k] || [];
+            const before = cur.length;
+            const incoming = (tpl[k] || []).map((text) => ({ id: h.uid("tk"), text, done: false }));
+            tour.checklists[k] = NK.db.mergeChecklistItems(cur, incoming);
+            addedCount += tour.checklists[k].length - before;
+          });
+        });
+        h.toast(addedCount > 0 ? `Đã bổ sung ${addedCount} mục mới từ mẫu hệ thống vào tour này.` : "Tour này đã có đủ toàn bộ mục trong mẫu hệ thống.");
+        break;
+      }
+      case "apply-checklist-template": {
+        if (!tour) return;
+        if (!confirm("Thay thế toàn bộ checklist hiện tại của tour này bằng mẫu hệ thống? (Các dấu tick cũ sẽ bị xóa.)")) return;
+        store.mutate((s) => {
+          const tpl = s.checklistTemplate || NK.db.defaultChecklistTemplate();
+          const mk = (arr) => (arr || []).map((text) => ({ id: h.uid("tk"), text, done: false }));
+          tour.checklists = { pre: mk(tpl.pre), during: mk(tpl.during), post: mk(tpl.post) };
+        });
+        h.toast("Đã thay bằng mẫu hệ thống.");
+        break;
+      }
+
+      /* --- Ops: Groups & Equipment --- */
+      case "add-one-group": {
+        if (!tour) return;
+        store.mutate(() => {
+          const n = tour.groups.length + 1;
+          const rate = Number(tour.tipConfig && tour.tipConfig.ratePerPax) || 0;
+          tour.groups.push({ id: h.uid("grp"), name: `Nhóm ${n}`, pax: 2, rooms: "", phone: "", note: "", boarded: false, tipPaid: false, tipAmount: 2 * rate, tipNote: "" });
+        });
+        break;
+      }
+      case "delete-group": {
+        if (!tour) return;
+        const id = el.getAttribute("data-id");
+        store.mutate(() => { tour.groups = tour.groups.filter((g) => g.id !== id); });
+        break;
+      }
+      case "toggle-board-mode":
+        ui.headcountByGroup = !ui.headcountByGroup;
+        renderApp();
+        break;
+      case "reset-boarding":
+        if (!tour) return;
+        store.mutate(() => { tour.groups.forEach((g) => { g.boarded = false; }); });
+        h.toast("Đã bỏ tick điểm danh hết — sẵn sàng cho chặng tiếp theo.");
+        break;
+      case "toggle-special-guests":
+        ui.specialGuestsOnly = !ui.specialGuestsOnly;
+        renderApp();
+        break;
+      case "adj-equip": {
+        if (!tour) return;
+        const f = el.getAttribute("data-field");
+        const delta = Number(el.getAttribute("data-delta")) || 0;
+        store.mutate(() => {
+          tour.equipment[f] = Math.max(0, (Number(tour.equipment[f]) || 0) + delta);
+        });
+        break;
+      }
+
+      /* --- Ops: Tips & Options --- */
+      case "recalc-tip-amounts": {
+        if (!tour) return;
+        const rate = Number(tour.tipConfig && tour.tipConfig.ratePerPax) || 0;
+        store.mutate(() => {
+          tour.groups.forEach((g) => { g.tipAmount = (Number(g.pax) || 0) * rate; });
+        });
+        h.toast("Đã tính lại số tiền Tip theo số khách từng nhóm.");
+        break;
+      }
+      case "open-add-option":
+        modals.openAddOptionModal();
+        break;
+      case "delete-option": {
+        if (!tour) return;
+        const id = el.getAttribute("data-id");
+        if (!confirm("Xóa Option Tour này?")) return;
+        store.mutate(() => { tour.options = tour.options.filter((o) => o.id !== id); });
+        break;
+      }
+
+      /* --- Finance --- */
+      case "toggle-settled":
+        if (!tour) return;
+        store.mutate(() => { tour.finance.settled = !tour.finance.settled; });
+        h.toast(tour.finance.settled ? "Đã đánh dấu Đã quyết toán." : "Đã chuyển về Chưa quyết toán.");
+        break;
+      case "set-expense-cat": {
+        ui.expenseCat = el.getAttribute("data-cat");
+        document.querySelectorAll('[data-action="set-expense-cat"]').forEach((btn) => {
+          const c = btn.getAttribute("data-cat");
+          btn.classList.toggle("selected", c === ui.expenseCat && c !== "income");
+          btn.classList.toggle("selected-success", c === ui.expenseCat && c === "income");
+        });
+        break;
+      }
+      case "voice-expense":
+        toggleVoiceExpense();
+        break;
+      case "clear-expense-photo":
+        ui.pendingExpensePhotoId = null;
+        renderApp();
+        break;
+      case "set-expense-filter":
+        ui.expenseFilter = el.getAttribute("data-filter");
+        renderApp();
+        break;
+      case "toggle-expense-day-filter":
+        ui.expenseDayFilter = ui.expenseDayFilter === "all" ? "active" : "all";
+        renderApp();
+        break;
+      case "delete-expense": {
+        if (!tour) return;
+        const id = el.getAttribute("data-id");
+        store.mutate(() => { tour.finance.expenses = tour.finance.expenses.filter((x) => x.id !== id); });
+        h.toast("Đã xóa khoản chi tiêu.");
+        break;
+      }
+      case "copy-tour-expenses":
+        if (!tour) return;
+        await h.copyText(store.formatTourExpensesCopy(tour), "Đã copy danh sách Chi cho Đoàn (không lẫn tiền cá nhân)!");
+        break;
+
+      /* --- Vault --- */
+      case "set-vault-sub":
+        ui.vaultSub = el.getAttribute("data-sub");
+        renderApp();
+        break;
+      case "kb-type":
+        ui.kbTypeFilter = el.getAttribute("data-val");
+        renderApp();
+        break;
+      case "kb-toggle-routes":
+        ui.kbViewMode = ui.kbViewMode === "routes" ? "list" : "routes";
+        renderApp();
+        break;
+      case "open-add-place":
+        modals.openStopEditor("place", 0, null, "sight");
+        break;
+      case "open-place":
+        modals.openStopEditor("place", 0, el.getAttribute("data-id"));
+        break;
+      case "copy-place": {
+        const p = store.getState().places.find((x) => x.id === el.getAttribute("data-id"));
+        if (p) await h.copyText(store.formatStopCopy(p), "Đã copy thông tin địa điểm!");
+        break;
+      }
+      case "open-add-incident":
+        modals.openAddIncidentModal();
+        break;
+      case "copy-incident": {
+        if (!tour) return;
+        const inc = (tour.incidents || []).find((x) => x.id === el.getAttribute("data-id"));
+        if (inc) await h.copyText(store.formatIncidentCopy(inc, tour), "Đã copy nội dung sự cố!");
+        break;
+      }
+      case "delete-incident": {
+        if (!tour) return;
+        const id = el.getAttribute("data-id");
+        store.mutate(() => { tour.incidents = (tour.incidents || []).filter((x) => x.id !== id); });
+        break;
+      }
+      case "set-vehicle-rating":
+        if (!tour) return;
+        store.mutate(() => { tour.postReview.vehicleRating = Number(el.getAttribute("data-val")) || 0; });
+        break;
+      case "copy-tour-md":
+        if (!tour) return;
+        await h.copyText(store.generateTourMarkdown(tour), "Đã copy toàn bộ bản tổng hợp tour!");
+        break;
+      case "export-tour-json": {
+        const tid = el.getAttribute("data-id");
+        const target = (tid ? store.getState().tours.find((x) => x.id === tid) : tour) || tour;
+        if (!target) return;
+        const pIds = store.collectTourPhotoIds(target);
+        if (pIds.length) h.toast(`Đang đóng gói ${pIds.length} ảnh...`);
+        const photos = await NK.db.getAllPhotos(pIds);
+        const payload = {
+          format: "nhat-ky-hdv-tour-v1",
+          exportedAt: new Date().toISOString(),
+          tour: target,
+          photos
+        };
+        h.downloadFile(
+          `Ho-so-tour_${h.slugify(target.title)}_${target.departureDate || h.todayIso()}.json`,
+          JSON.stringify(payload),
+          "application/json"
+        );
+        h.toast(`Đã xuất hồ sơ riêng tour "${target.title}" (.json, ${pIds.length} ảnh).`);
+        break;
+      }
+      case "export-tour-html": {
+        const tid = el.getAttribute("data-id");
+        const target = (tid ? store.getState().tours.find((x) => x.id === tid) : tour) || tour;
+        if (!target) return;
+        const pIds = store.collectTourPhotoIds(target);
+        if (pIds.length) h.toast(`Đang nhúng ${pIds.length} ảnh vào file HTML...`);
+        const photos = await NK.db.getAllPhotos(pIds);
+        const htmlDoc = store.generateTourHtml(target, photos);
+        h.downloadFile(
+          `Nhat-ky_${h.slugify(target.title)}_${target.departureDate || h.todayIso()}.html`,
+          htmlDoc,
+          "text/html;charset=utf-8"
+        );
+        h.toast(`Đã xuất file đọc HTML kèm ${pIds.length} ảnh — nhấp đúp để mở đọc hoặc in PDF!`);
+        break;
+      }
+      case "export-tour-md":
+        if (!tour) return;
+        h.downloadFile(
+          `Nhat-ky_${h.slugify(tour.title)}_${tour.departureDate || h.todayIso()}.md`,
+          store.generateTourMarkdown(tour),
+          "text/markdown;charset=utf-8"
+        );
+        h.toast("Đã tải file Markdown (.md).");
+        break;
+      case "photo-scope":
+        ui.photoScope = el.getAttribute("data-val");
+        renderApp();
+        break;
+      case "photo-filter":
+        ui.photoFilter = el.getAttribute("data-val");
+        renderApp();
+        break;
+      case "open-add-contact":
+        modals.openAddContactModal();
+        break;
+      case "delete-contact": {
+        const id = el.getAttribute("data-id");
+        store.mutate((s) => {
+          store.recordDeleted("contacts", id);
+          s.trustedContacts = (s.trustedContacts || []).filter((c) => c.id !== id);
+        });
+        break;
+      }
+      /* --- Cloud Sync Actions --- */
+      case "sync-paste-code": {
+        const inp = document.getElementById("sync-quick-code");
+        const decoded = NK.sync.decodeQuickCode(inp ? inp.value : "");
+        if (!decoded) {
+          h.toast("Mã cấu hình không hợp lệ (phải bắt đầu bằng NKSYNC:...).");
+          return;
+        }
+        NK.sync.saveConfig(Object.assign(NK.sync.loadConfig(), decoded));
+        const uEl = document.getElementById("sync-url");
+        const kEl = document.getElementById("sync-key");
+        const eEl = document.getElementById("sync-email");
+        const pEl = document.getElementById("sync-pass");
+        if (uEl) uEl.value = decoded.url;
+        if (kEl) kEl.value = decoded.anonKey;
+        if (eEl) eEl.value = decoded.email;
+        if (pEl) pEl.focus();
+        h.toast("Đã áp dụng cấu hình — hãy nhập mật khẩu rồi bấm Đăng nhập!");
+        break;
+      }
+      case "sync-save-cfg": {
+        const url = (document.getElementById("sync-url") || {}).value || "";
+        const anonKey = (document.getElementById("sync-key") || {}).value || "";
+        const email = (document.getElementById("sync-email") || {}).value || "";
+        NK.sync.saveConfig(Object.assign(NK.sync.loadConfig(), { url, anonKey, email }));
+        h.toast("Đã lưu Project URL & Anon Key.");
+        break;
+      }
+      case "sync-sign-in":
+      case "sync-sign-up": {
+        const url = ((document.getElementById("sync-url") || {}).value || "").trim();
+        const anonKey = ((document.getElementById("sync-key") || {}).value || "").trim();
+        const email = ((document.getElementById("sync-email") || {}).value || "").trim();
+        const password = (document.getElementById("sync-pass") || {}).value || "";
+        if (!url || !anonKey || !email || password.length < 6) {
+          h.toast("Vui lòng nhập đủ Project URL, Anon Key, Email và Mật khẩu (≥ 6 ký tự).");
+          return;
+        }
+        NK.sync.saveConfig(Object.assign(NK.sync.loadConfig(), { url, anonKey, email }));
+        try {
+          if (action === "sync-sign-up") {
+            const res = await NK.sync.signUp(email, password);
+            if (res.needsConfirm) {
+              h.toast("Đã gửi email xác nhận! Hãy mở hòm thư bấm xác nhận rồi quay lại đăng nhập.", 6000);
+              return;
+            }
+            h.toast("Đã tạo tài khoản thành công! Đang đồng bộ...");
+          } else {
+            await NK.sync.signIn(email, password);
+            h.toast("Đăng nhập thành công! Đang đồng bộ...");
+          }
+          renderApp();
+          await NK.sync.syncNow("merge", false);
+        } catch (err) {
+          h.toast("Lỗi: " + (err && err.message ? err.message : "Không thể kết nối"), 5000);
+        }
+        break;
+      }
+      case "sync-now":
+        await NK.sync.syncNow("merge", false);
+        break;
+      case "sync-push-force":
+        if (!confirm("Đẩy toàn bộ dữ liệu trên máy này lên đám mây và GHI ĐÈ bản trên mây?")) return;
+        await NK.sync.syncNow("push", false);
+        break;
+      case "sync-pull-force":
+        if (!confirm("Tải toàn bộ dữ liệu từ đám mây về và GHI ĐÈ dữ liệu trên máy này?")) return;
+        await NK.sync.syncNow("pull", false);
+        break;
+      case "sync-copy-code": {
+        const code = NK.sync.encodeQuickCode();
+        if (!code) {
+          h.toast("Chưa có URL/Key để copy.");
+          return;
+        }
+        await h.copyText(code, "Đã copy mã cấu hình (KHÔNG kèm mật khẩu) — dán vào điện thoại!");
+        break;
+      }
+      case "sync-sign-out":
+        if (!confirm("Đăng xuất đồng bộ đám mây trên máy này? (Dữ liệu đã lưu trên máy vẫn giữ nguyên.)")) return;
+        await NK.sync.signOut();
+        renderApp();
+        h.toast("Đã đăng xuất.");
+        break;
+      case "export-full-backup": {
+        const s = store.getState();
+        const incPhotos = document.getElementById("backup-include-photos");
+        const include = !incPhotos || incPhotos.checked;
+        let photos = {};
+        if (include) {
+          h.toast("Đang đóng gói ảnh sao lưu...");
+          photos = await NK.db.getAllPhotos(store.collectAllPhotoIds(s));
+        }
+        const payload = {
+          format: "nhat-ky-hdv-backup-v1",
+          exportedAt: new Date().toISOString(),
+          state: s,
+          photos
+        };
+        h.downloadFile(`Sao-luu_Nhat-ky-HDV_${h.todayIso()}.json`, JSON.stringify(payload), "application/json");
+        h.toast("Đã xuất file sao lưu đầy đủ (.json).");
+        break;
+      }
+      case "reset-all-data": {
+        if (!confirm("CẢNH BÁO: Xóa sạch toàn bộ tour, kho điểm và chi tiêu trên máy này? Hãy chắc chắn bạn đã xuất file sao lưu trước.")) return;
+        const fresh = {
+          version: 1,
+          checklistSeedV2: true,
+          activeTourId: null,
+          theme: store.getState().theme || "light",
+          checklistTemplate: NK.db.defaultChecklistTemplate(),
+          tours: [],
+          places: [],
+          trustedContacts: []
+        };
+        store.setState(fresh);
+        await store.saveNow();
+        ui.tab = "today";
+        renderApp();
+        h.toast("Đã xóa sạch dữ liệu.");
+        break;
+      }
+
+      /* --- Global Search navigation --- */
+      case "gs-open-place": {
+        const id = el.getAttribute("data-id");
+        modals.closeModal();
+        modals.openStopEditor("place", 0, id);
+        break;
+      }
+      case "gs-open-stop": {
+        const tid = el.getAttribute("data-tour");
+        const di = Number(el.getAttribute("data-day")) || 0;
+        const sid = el.getAttribute("data-stop");
+        store.mutate((s) => {
+          s.activeTourId = tid;
+          const t = s.tours.find((x) => x.id === tid);
+          if (t) t.activeDayIndex = di;
+        });
+        modals.closeModal();
+        ui.tab = "itinerary";
+        renderApp();
+        modals.openStopEditor("stop", di, sid);
+        break;
+      }
+      case "gs-go-tab": {
+        const tid = el.getAttribute("data-tour");
+        const tab = el.getAttribute("data-tab");
+        const sub = el.getAttribute("data-sub");
+        if (tid) store.mutate((s) => { s.activeTourId = tid; });
+        ui.tab = tab;
+        if (tab === "ops" && sub) ui.opsSub = sub;
+        if (tab === "vault" && sub) ui.vaultSub = sub;
+        modals.closeModal();
+        renderApp();
+        break;
+      }
+
+      /* --- Lightbox & Modal Close --- */
+      case "open-lightbox":
+        modals.openLightbox(el.getAttribute("data-photo-id"), el.getAttribute("data-caption"));
+        break;
+      case "close-lightbox":
+        modals.closeLightbox();
+        break;
+      case "close-modal":
+        modals.closeModal(false);
+        break;
+      case "close-secondary-modal":
+        modals.closeModal(true);
+        break;
+    }
+  });
+
+  /* ---------- Change & Input Delegation ---------- */
+  document.addEventListener("input", (e) => {
+    const el = e.target;
+    if (el.id === "exp-smart") {
+      applySmartExpenseToInputs(el.value);
+      return;
+    }
+    const action = el.getAttribute("data-action");
+    if (!action) return;
+    const store = NK.store;
+    const tour = store.getActiveTour();
+
+    if (action === "kb-search") {
+      NK.ui.kbQuery = el.value;
+      const pos = el.selectionStart;
+      renderApp();
+      const next = document.querySelector('[data-action="kb-search"]');
+      if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch (_) {} }
+    } else if (action === "update-post-review" && tour) {
+      store.mutate(() => { tour.postReview[el.getAttribute("data-field")] = el.value; }, true);
+      const box = document.querySelector(".summary-box");
+      if (box) box.textContent = store.generateTourMarkdown(tour);
+    } else if (action === "update-group-field" && tour) {
+      const g = tour.groups.find((x) => x.id === el.getAttribute("data-id"));
+      const f = el.getAttribute("data-field");
+      if (g) {
+        store.mutate(() => {
+          g[f] = (f === "pax" || f === "tipAmount") ? (Number(el.value) || 0) : el.value;
+        }, true);
+      }
+    } else if (action === "update-equip-field" && tour) {
+      store.mutate(() => { tour.equipment[el.getAttribute("data-field")] = el.value; }, true);
+    } else if (action === "rename-quick-doc" && tour) {
+      const p = (tour.quickDocs || []).find((x) => x.id === el.getAttribute("data-photo-id"));
+      if (p) store.mutate(() => { p.caption = el.value; }, true);
+    } else if (action === "ed-photo-caption") {
+      const ctx = NK.modals.getEditorCtx();
+      if (ctx) {
+        const p = (ctx.draft.photos || []).find((x) => x.id === el.getAttribute("data-photo-id"));
+        if (p) p.caption = el.value;
+      }
+    }
+  });
+
+  document.addEventListener("change", async (e) => {
+    const el = e.target;
+    const action = el.getAttribute("data-action");
+    if (!action) return;
+    const store = NK.store;
+    const h = NK.h;
+    const tour = store.getActiveTour();
+
+    switch (action) {
+      case "sync-toggle-auto":
+        NK.sync.saveConfig(Object.assign(NK.sync.loadConfig(), { autoSync: el.checked }));
+        h.toast(el.checked ? "Đã bật tự động đồng bộ." : "Đã tắt tự động đồng bộ (chỉ đồng bộ khi bấm tay).");
+        break;
+      case "toggle-task": {
+        if (!tour) return;
+        const stg = el.getAttribute("data-stage");
+        const id = el.getAttribute("data-id");
+        const item = (tour.checklists[stg] || []).find((x) => x.id === id);
+        if (item) store.mutate(() => { item.done = el.checked; });
+        break;
+      }
+      case "toggle-quick-note": {
+        if (!tour) return;
+        const id = el.getAttribute("data-id");
+        const refresh = el.getAttribute("data-refresh-modal");
+        const n = (tour.quickNotes || []).find((x) => x.id === id);
+        if (n) store.mutate(() => { n.done = el.checked; });
+        if (refresh === "qn") NK.modals.openQuickNoteModal();
+        break;
+      }
+      case "toggle-group-boarded": {
+        if (!tour) return;
+        const g = tour.groups.find((x) => x.id === el.getAttribute("data-id"));
+        if (g) store.mutate(() => { g.boarded = el.checked; });
+        break;
+      }
+      case "toggle-group-tip": {
+        if (!tour) return;
+        const g = tour.groups.find((x) => x.id === el.getAttribute("data-id"));
+        if (g) store.mutate(() => { g.tipPaid = el.checked; });
+        break;
+      }
+      case "update-group-field": {
+        // Re-render on blur/change for numeric totals (pax, tipAmount)
+        const f = el.getAttribute("data-field");
+        if (f === "pax" || f === "tipAmount") renderApp();
+        break;
+      }
+      case "update-tip-config": {
+        if (!tour) return;
+        const f = el.getAttribute("data-field");
+        store.mutate(() => {
+          tour.tipConfig[f] = f === "currency" ? el.value : (Number(el.value) || 0);
+        });
+        break;
+      }
+      case "toggle-opt-join": {
+        if (!tour) return;
+        const opt = tour.options.find((o) => o.id === el.getAttribute("data-opt"));
+        const gid = el.getAttribute("data-group");
+        const grp = tour.groups.find((g) => g.id === gid);
+        if (!opt) return;
+        store.mutate(() => {
+          opt.entries = opt.entries || {};
+          const cur = opt.entries[gid] || { joined: false, pax: (grp && grp.pax) || 0, paid: false };
+          cur.joined = el.checked;
+          if (cur.joined && !cur.pax && grp) cur.pax = grp.pax;
+          opt.entries[gid] = cur;
+        });
+        break;
+      }
+      case "update-opt-pax": {
+        if (!tour) return;
+        const opt = tour.options.find((o) => o.id === el.getAttribute("data-opt"));
+        const gid = el.getAttribute("data-group");
+        if (opt && opt.entries && opt.entries[gid]) {
+          store.mutate(() => { opt.entries[gid].pax = Math.max(0, Number(el.value) || 0); });
+        }
+        break;
+      }
+      case "toggle-opt-paid": {
+        if (!tour) return;
+        const opt = tour.options.find((o) => o.id === el.getAttribute("data-opt"));
+        const gid = el.getAttribute("data-group");
+        if (opt && opt.entries && opt.entries[gid]) {
+          store.mutate(() => { opt.entries[gid].paid = el.checked; });
+        }
+        break;
+      }
+      case "update-cash": {
+        if (!tour) return;
+        NK.ui.financeDetailsOpen = true;
+        const bag = el.getAttribute("data-bag");
+        const cur = el.getAttribute("data-cur");
+        store.mutate(() => {
+          tour.finance[bag] = tour.finance[bag] || {};
+          tour.finance[bag][cur] = Math.max(0, Number(el.value) || 0);
+        });
+        break;
+      }
+      case "update-finance-field": {
+        if (!tour) return;
+        NK.ui.financeDetailsOpen = true;
+        const f = el.getAttribute("data-field");
+        store.mutate(() => {
+          tour.finance[f] = f === "primaryForeign" ? el.value : (Number(el.value) || 0);
+        });
+        break;
+      }
+      case "update-rate": {
+        if (!tour) return;
+        NK.ui.financeDetailsOpen = true;
+        const cur = el.getAttribute("data-cur");
+        store.mutate(() => {
+          tour.finance.rates = tour.finance.rates || {};
+          tour.finance.rates[cur] = Math.max(0, Number(el.value) || 0);
+        });
+        break;
+      }
+      case "kb-city":
+        NK.ui.kbCityFilter = el.value;
+        renderApp();
+        break;
+      case "kb-pref":
+        NK.ui.kbPrefFilter = el.value;
+        renderApp();
+        break;
+      case "contact-city":
+        NK.ui.contactCityFilter = el.value;
+        renderApp();
+        break;
+      case "move-stop-day": {
+        const fromDay = Number(el.getAttribute("data-day"));
+        const sIdx = Number(el.getAttribute("data-index"));
+        const toDay = Number(el.value);
+        if (fromDay !== toDay) NK.modals.openMoveDayReasonModal(fromDay, sIdx, toDay);
+        break;
+      }
+      case "zalo-change-day": {
+        const ta = document.getElementById("zalo-text");
+        if (ta && tour) ta.value = store.generateZaloBrief(tour, Number(el.value) || 0);
+        break;
+      }
+      case "upload-quick-doc": {
+        if (!tour || !el.files.length) return;
+        const added = await handleFilesToPhotoIds(el.files, "");
+        store.mutate(() => {
+          tour.quickDocs = (tour.quickDocs || []).concat(added);
+        });
+        el.value = "";
+        h.toast(`Đã thêm ${added.length} ảnh tài liệu nóng.`);
+        break;
+      }
+      case "upload-expense-photo": {
+        if (!el.files.length) return;
+        const added = await handleFilesToPhotoIds([el.files[0]], "Hóa đơn");
+        if (added[0]) {
+          const snap = {
+            smart: (document.getElementById("exp-smart") || {}).value || "",
+            amount: (document.getElementById("exp-amount") || {}).value || "",
+            currency: (document.getElementById("exp-currency") || {}).value || "",
+            note: (document.getElementById("exp-note") || {}).value || ""
+          };
+          NK.ui.pendingExpensePhotoId = added[0].id;
+          renderApp();
+          if (document.getElementById("exp-smart")) document.getElementById("exp-smart").value = snap.smart;
+          if (document.getElementById("exp-amount")) document.getElementById("exp-amount").value = snap.amount;
+          if (document.getElementById("exp-currency") && snap.currency) document.getElementById("exp-currency").value = snap.currency;
+          if (document.getElementById("exp-note")) document.getElementById("exp-note").value = snap.note;
+          h.toast("Đã gắn ảnh hóa đơn.");
+        }
+        el.value = "";
+        break;
+      }
+      case "ed-upload-photos": {
+        const ctx = NK.modals.getEditorCtx();
+        if (!ctx || !el.files.length) return;
+        NK.modals.syncDraftFromForm();
+        const added = await handleFilesToPhotoIds(el.files, ctx.pendingPhotoCaption || "");
+        ctx.draft.photos = (ctx.draft.photos || []).concat(added);
+        ctx.pendingPhotoCaption = "";
+        el.value = "";
+        NK.modals.renderStopEditor();
+        h.toast(`Đã thêm ${added.length} ảnh (đã tự nén nhẹ).`);
+        break;
+      }
+      case "tc-json-file": {
+        const file = el.files && el.files[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const json = JSON.parse(text);
+          const info = h.inspectJsonFile(json, file.name);
+          if (!info) {
+            h.toast("File JSON này không thuộc định dạng hỗ trợ (lịch trình, hồ sơ tour, hoặc sao lưu Nhật ký HDV).", 4000);
+            el.value = "";
+            return;
+          }
+          NK.modals.setParsedJsonPreview(info);
+        } catch (err) {
+          h.toast("Lỗi đọc file JSON: " + err.message);
+        }
+        break;
+      }
+      case "import-full-backup": {
+        const file = el.files && el.files[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const json = JSON.parse(text);
+          const info = h.inspectJsonFile(json, file.name);
+          if (!info) {
+            h.toast("File JSON này không thuộc định dạng hỗ trợ của Nhật ký HDV.", 4000);
+            el.value = "";
+            return;
+          }
+          NK.modals.openJsonImportWithPreview(info);
+        } catch (err) {
+          h.toast("Lỗi đọc file JSON: " + err.message);
+        }
+        el.value = "";
+        break;
+      }
+    }
+  });
+
+  /* ---------- Submit Delegation ---------- */
+  document.addEventListener("submit", async (e) => {
+    const form = e.target.closest("form[data-action]");
+    if (!form) return;
+    e.preventDefault();
+    const action = form.getAttribute("data-action");
+    const store = NK.store;
+    const h = NK.h;
+    const fd = new FormData(form);
+    const tour = store.getActiveTour();
+
+    switch (action) {
+      case "sync-auth-form": {
+        const btn = document.querySelector('[data-action="sync-sign-in"]');
+        if (btn) btn.click();
+        break;
+      }
+      case "add-task-form": {
+        if (!tour) return;
+        const stg = form.getAttribute("data-stage");
+        const text = String(fd.get("text") || "").trim();
+        if (!text) return;
+        const saveToSystem = fd.get("saveToSystem") === "on";
+        store.mutate((s) => {
+          tour.checklists[stg] = tour.checklists[stg] || [];
+          tour.checklists[stg].push({ id: h.uid("tk"), text, done: false });
+          if (saveToSystem) {
+            s.checklistTemplate = s.checklistTemplate || NK.db.defaultChecklistTemplate();
+            s.checklistTemplate[stg] = NK.db.mergeChecklistItems(s.checklistTemplate[stg] || [], [text]);
+            s.templateUpdatedAt = new Date().toISOString();
+          }
+        });
+        if (saveToSystem) {
+          h.toast(`Đã thêm "${text}" và lưu vào mẫu hệ thống cho các tour sau!`);
+        }
+        break;
+      }
+      case "set-group-count-form": {
+        if (!tour) return;
+        const count = Math.max(1, Math.min(60, Number(fd.get("count")) || 1));
+        const curr = tour.groups.length;
+        if (count < curr) {
+          if (!confirm(`Giảm từ ${curr} nhóm xuống ${count} nhóm? Các nhóm cuối (${count + 1}–${curr}) sẽ bị xóa.`)) return;
+        }
+        const rate = Number(tour.tipConfig && tour.tipConfig.ratePerPax) || 0;
+        store.mutate(() => {
+          if (count > curr) {
+            for (let i = curr + 1; i <= count; i++) {
+              tour.groups.push({ id: h.uid("grp"), name: `Nhóm ${i}`, pax: 2, rooms: "", phone: "", note: "", boarded: false, tipPaid: false, tipAmount: 2 * rate, tipNote: "" });
+            }
+          } else {
+            tour.groups.length = count;
+          }
+        });
+        h.toast(`Đã cập nhật danh sách ${count} nhóm.`);
+        break;
+      }
+      case "add-expense-form": {
+        if (!tour) return;
+        let amount = Number(fd.get("amount")) || 0;
+        let currency = String(fd.get("currency") || "VND");
+        let note = String(fd.get("note") || "").trim();
+        const smartEl = document.getElementById("exp-smart");
+        if ((!amount || !note) && smartEl && smartEl.value.trim()) {
+          const parsed = h.parseSmartExpense(smartEl.value.trim(), tour.finance.primaryForeign || "VND");
+          if (!amount) amount = parsed.amount;
+          if (!note) note = parsed.note;
+          currency = parsed.currency;
+        }
+        if (amount <= 0 || !note) {
+          h.toast("Vui lòng nhập số tiền (> 0) và nội dung.");
+          return;
+        }
+        const dayIndex = Number(fd.get("dayIndex"));
+        const photoId = NK.ui.pendingExpensePhotoId || null;
+        store.mutate(() => {
+          tour.finance.expenses.unshift({
+            id: h.uid("ex"),
+            category: NK.ui.expenseCat,
+            amount,
+            currency,
+            note,
+            dayIndex: isNaN(dayIndex) ? tour.activeDayIndex : dayIndex,
+            date: h.todayIso(),
+            photoId,
+            createdAt: new Date().toISOString()
+          });
+        });
+        NK.ui.pendingExpensePhotoId = null;
+        renderApp();
+        h.toast(`Đã lưu: ${note} (${h.fmtMoney(amount, currency)}).`);
+        break;
+      }
+      case "ed-save-form": {
+        const ctx = NK.modals.getEditorCtx();
+        if (!ctx) return;
+        NK.modals.syncDraftFromForm();
+        const d = ctx.draft;
+        if (!d.title || !d.title.trim()) {
+          h.toast("Vui lòng nhập tên điểm.");
+          return;
+        }
+        d.title = d.title.trim();
+        d.updatedAt = new Date().toISOString();
+
+        if (ctx.mode === "place") {
+          store.mutate((s) => {
+            if (ctx.isNew) {
+              d.routes = d.routes || [];
+              s.places.unshift(d);
+            } else {
+              const i = s.places.findIndex((p) => p.id === d.id);
+              if (i >= 0) s.places[i] = Object.assign(s.places[i], d);
+            }
+          });
+          h.toast("Đã lưu vào Kho cá nhân.");
+        } else if (tour) {
+          store.mutate(() => {
+            const day = tour.days[ctx.dayIndex];
+            if (!day) return;
+            if (ctx.isNew) {
+              day.stops.push(d);
+              tour.changeLog.unshift({ id: h.uid("cl"), at: new Date().toISOString(), text: `Thêm mới "${d.title}" vào ${day.title}`, reason: "" });
+            } else {
+              const i = day.stops.findIndex((x) => x.id === d.id);
+              if (i >= 0) day.stops[i] = d;
+            }
+            if (ctx.syncToKb) {
+              store.syncStopToPlace(d, tour.route || tour.title);
+            }
+          });
+          h.toast(ctx.syncToKb ? "Đã lưu điểm & cập nhật Kho cá nhân." : "Đã lưu điểm.");
+        }
+        NK.modals.closeModal();
+        break;
+      }
+      case "tc-submit-form": {
+        const title = String(fd.get("title") || "").trim();
+        if (!title) return;
+        const numDays = Math.max(1, Math.min(30, Number(fd.get("numDays")) || 1));
+        const pf = String(fd.get("primaryForeign") || "RMB");
+        const rate = Number(fd.get("rate")) || 4200;
+        const numGroups = Math.max(0, Math.min(60, Number(fd.get("numGroups")) || 0));
+        const days = Array.from({ length: numDays }, (_, i) => ({
+          id: h.uid("day"), title: `Ngày ${i + 1}`, subtitle: "", dayAlert: "", stops: []
+        }));
+        const newTour = NK.db.createEmptyTour({
+          title,
+          route: String(fd.get("route") || "").trim() || title,
+          departureDate: String(fd.get("departureDate") || h.todayIso()),
+          durationText: `${numDays} ngày`,
+          primaryForeign: pf,
+          rates: { [pf]: rate },
+          days,
+          checklistTemplate: store.getState().checklistTemplate
+        });
+        for (let i = 1; i <= numGroups; i++) {
+          newTour.groups.push({ id: h.uid("grp"), name: `Nhóm ${i}`, pax: 2, rooms: "", phone: "", note: "", boarded: false, tipPaid: false, tipAmount: 0, tipNote: "" });
+        }
+        finishCreateTour(newTour);
+        break;
+      }
+      case "tc-submit-paste": {
+        const title = String(fd.get("title") || "").trim();
+        const rawText = String(fd.get("rawText") || "").trim();
+        if (!title || !rawText) return;
+        const days = h.parseTextItinerary(rawText);
+        if (!days.length) {
+          h.toast("Không tách được ngày nào từ đoạn văn bản.");
+          return;
+        }
+        const newTour = NK.db.createEmptyTour({
+          title,
+          route: title,
+          departureDate: String(fd.get("departureDate") || h.todayIso()),
+          days,
+          checklistTemplate: store.getState().checklistTemplate
+        });
+        finishCreateTour(newTour);
+        break;
+      }
+      case "tc-submit-json": {
+        const info = NK.modals.getParsedJsonPreview();
+        if (!info) return;
+        const mode = String(fd.get("importMode") || "");
+
+        if (info.kind === "itinerary") {
+          const newTour = NK.db.createEmptyTour(Object.assign({}, info.parsed, {
+            checklistTemplate: store.getState().checklistTemplate
+          }));
+          finishCreateTour(newTour);
+          return;
+        }
+
+        if (info.kind === "tour-archive") {
+          const payload = info.payload;
+          const incomingTour = h.cloneDeep(payload.tour);
+          for (const [id, dataUrl] of Object.entries(payload.photos || {})) {
+            await NK.db.savePhoto(id, dataUrl);
+          }
+          const existsIdx = (store.getState().tours || []).findIndex((x) => x.id === incomingTour.id);
+          store.mutate((s) => {
+            if (existsIdx >= 0 && mode === "replace") {
+              s.tours[existsIdx] = incomingTour;
+              s.activeTourId = incomingTour.id;
+            } else {
+              if (existsIdx >= 0) {
+                incomingTour.id = h.uid("tour");
+                incomingTour.title = `${incomingTour.title} (Nhập lại)`;
+              }
+              s.tours.unshift(incomingTour);
+              s.activeTourId = incomingTour.id;
+            }
+          });
+          await store.saveNow();
+          NK.ui.tab = "today";
+          NK.modals.closeModal();
+          renderApp();
+          h.toast(`Đã nhập hồ sơ tour "${incomingTour.title}" (${info.photoCount} ảnh).`);
+          return;
+        }
+
+        if (info.kind === "backup") {
+          const replaceAll = mode === "replace";
+          if (replaceAll && !confirm("Bạn chắc chắn muốn THAY THẾ toàn bộ dữ liệu hiện có trên máy bằng file sao lưu này?")) {
+            return;
+          }
+          for (const [id, dataUrl] of Object.entries(info.payload.photos || {})) {
+            await NK.db.savePhoto(id, dataUrl);
+          }
+          if (replaceAll) {
+            const next = h.cloneDeep(info.payload.state);
+            NK.db.migrateStateIfNeeded(next);
+            store.setState(next);
+            await store.saveNow();
+            NK.ui.tab = "today";
+            NK.modals.closeModal();
+            renderApp();
+            h.toast(`Đã khôi phục toàn bộ (${info.tourCount} tour, ${info.placeCount} điểm, ${info.photoCount} ảnh).`);
+          } else {
+            const res = store.mergeBackupIntoState(info.payload, false);
+            NK.db.migrateStateIfNeeded(res.nextState);
+            store.setState(res.nextState);
+            await store.saveNow();
+            NK.ui.tab = "today";
+            NK.modals.closeModal();
+            renderApp();
+            h.toast(`Đã gộp thêm ${res.addedTours} tour mới, ${res.addedPlaces} điểm kho và ${info.photoCount} ảnh (giữ nguyên dữ liệu cũ).`);
+          }
+          return;
+        }
+        break;
+      }
+      case "te-submit": {
+        const id = form.getAttribute("data-id");
+        const t = store.getState().tours.find((x) => x.id === id);
+        if (!t) return;
+        store.mutate(() => {
+          t.title = String(fd.get("title") || "").trim() || t.title;
+          t.route = String(fd.get("route") || "").trim();
+          t.departureDate = String(fd.get("departureDate") || "");
+          t.durationText = String(fd.get("durationText") || "").trim();
+        });
+        NK.modals.closeModal(true);
+        NK.modals.openTourManager();
+        h.toast("Đã cập nhật thông tin tour.");
+        break;
+      }
+      case "save-day-form": {
+        if (!tour) return;
+        const idx = Number(form.getAttribute("data-day"));
+        const d = tour.days[idx];
+        if (!d) return;
+        store.mutate(() => {
+          d.title = String(fd.get("title") || "").trim() || d.title;
+          d.subtitle = String(fd.get("subtitle") || "").trim();
+          d.dayAlert = String(fd.get("dayAlert") || "").trim();
+        });
+        NK.modals.closeModal();
+        h.toast("Đã lưu thông tin ngày.");
+        break;
+      }
+      case "save-contacts-form": {
+        if (!tour) return;
+        store.mutate(() => {
+          ["driverName", "driverPhone", "busPlate", "busStartTime", "driverHourLimit",
+            "operatorName", "operatorPhone", "localGuideName", "localGuidePhone",
+            "hotelName", "hotelPhone"].forEach((k) => {
+            tour.contacts[k] = String(fd.get(k) || "").trim();
+          });
+        });
+        NK.modals.closeModal();
+        h.toast("Đã lưu đầu mối gọi nhanh.");
+        break;
+      }
+      case "save-flights-form": {
+        if (!tour) return;
+        const readF = (p) => ({
+          flightNo: String(fd.get(`${p}_flightNo`) || "").trim(),
+          terminal: String(fd.get(`${p}_terminal`) || "").trim(),
+          time: String(fd.get(`${p}_time`) || "").trim(),
+          gatePickup: String(fd.get(`${p}_gatePickup`) || "").trim(),
+          baggage: String(fd.get(`${p}_baggage`) || "").trim(),
+          taxRefund: String(fd.get(`${p}_taxRefund`) || "").trim(),
+          note: String(fd.get(`${p}_note`) || "").trim()
+        });
+        store.mutate(() => {
+          tour.flightOut = readF("out");
+          tour.flightBack = readF("back");
+        });
+        NK.modals.closeModal();
+        h.toast("Đã lưu thông tin chuyến bay.");
+        break;
+      }
+      case "save-quick-note-form": {
+        if (!tour) return;
+        const text = String(fd.get("text") || "").trim();
+        if (!text) return;
+        store.mutate(() => {
+          tour.quickNotes.unshift({
+            id: h.uid("qn"),
+            text,
+            forTonight: fd.get("forTonight") === "on",
+            done: false,
+            createdAt: new Date().toISOString()
+          });
+        });
+        NK.modals.openQuickNoteModal();
+        h.toast("Đã lưu ghi chú nóng.");
+        break;
+      }
+      case "timer-custom-form": {
+        const min = Number(fd.get("minutes")) || 45;
+        const label = String(fd.get("label") || "Tập trung đoàn").trim();
+        startTimer(min, label);
+        NK.modals.closeModal();
+        break;
+      }
+      case "save-option-form": {
+        if (!tour) return;
+        const name = String(fd.get("name") || "").trim();
+        if (!name) return;
+        store.mutate(() => {
+          tour.options.push({
+            id: h.uid("opt"),
+            name,
+            sellPrice: Number(fd.get("sellPrice")) || 0,
+            costPrice: Number(fd.get("costPrice")) || 0,
+            currency: String(fd.get("currency") || "RMB"),
+            entries: {}
+          });
+        });
+        NK.modals.closeModal();
+        h.toast("Đã thêm Option Tour.");
+        break;
+      }
+      case "save-incident-form": {
+        if (!tour) return;
+        const what = String(fd.get("what") || "").trim();
+        if (!what) return;
+        store.mutate(() => {
+          tour.incidents.unshift({
+            id: h.uid("inc"),
+            dayIndex: Number(fd.get("dayIndex")) || 0,
+            date: h.todayIso(),
+            what,
+            action: String(fd.get("action") || "").trim(),
+            lesson: String(fd.get("lesson") || "").trim(),
+            photos: [],
+            createdAt: new Date().toISOString()
+          });
+        });
+        NK.modals.closeModal();
+        h.toast("Đã ghi nhận sự cố.");
+        break;
+      }
+      case "save-contact-form": {
+        const name = String(fd.get("name") || "").trim();
+        if (!name) return;
+        store.mutate((s) => {
+          s.trustedContacts.unshift({
+            id: h.uid("ct"),
+            name,
+            role: String(fd.get("role") || "").trim(),
+            city: String(fd.get("city") || "").trim(),
+            phone: String(fd.get("phone") || "").trim(),
+            rating: Number(fd.get("rating")) || 0,
+            note: String(fd.get("note") || "").trim(),
+            createdAt: new Date().toISOString()
+          });
+        });
+        NK.modals.closeModal();
+        h.toast("Đã thêm vào danh bạ tin cậy.");
+        break;
+      }
+      case "confirm-move-day": {
+        if (!tour) return;
+        const from = Number(form.getAttribute("data-from"));
+        const idx = Number(form.getAttribute("data-index"));
+        const to = Number(form.getAttribute("data-to"));
+        const reason = String(fd.get("reason") || "").trim();
+        store.mutate(() => { store.moveStopToDay(tour, from, idx, to, reason); });
+        NK.modals.closeModal(true);
+        h.toast(`Đã chuyển điểm sang Ngày ${to + 1}.`);
+        break;
+      }
+    }
+  });
+
+  /* ---------- Topbar, Nav & Keyboard Shortcuts ---------- */
+  function bindShell() {
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        NK.ui.tab = btn.getAttribute("data-tab");
+        NK.ui.reorderMode = false;
+        renderApp();
+        window.scrollTo({ top: 0, behavior: "instant" });
+      });
+    });
+
+    const picker = document.getElementById("tour-picker-btn");
+    if (picker) picker.addEventListener("click", () => NK.modals.openTourManager());
+
+    const searchBtn = document.getElementById("btn-global-search");
+    if (searchBtn) searchBtn.addEventListener("click", () => NK.modals.openGlobalSearchModal());
+
+    const syncBtn = document.getElementById("btn-sync-now");
+    if (syncBtn) {
+      syncBtn.addEventListener("click", () => {
+        if (NK.sync && NK.sync.isSignedIn()) {
+          NK.sync.syncNow("merge", false);
+        } else {
+          NK.ui.tab = "vault";
+          NK.ui.vaultSub = "stats";
+          renderApp();
+          setTimeout(() => {
+            const card = document.getElementById("sync-settings-card");
+            if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+          }, 60);
+        }
+      });
+    }
+
+    const themeBtn = document.getElementById("btn-theme-toggle");
+    if (themeBtn) {
+      themeBtn.addEventListener("click", () => {
+        NK.store.mutate((s) => {
+          s.theme = s.theme === "dark" ? "light" : "dark";
+        });
+      });
+    }
+
+    const fab = document.getElementById("btn-quick-note-fab");
+    if (fab) fab.addEventListener("click", () => NK.modals.openQuickNoteModal());
+
+    document.addEventListener("toggle", (e) => {
+      if (e.target && e.target.id === "finance-details-fold") {
+        NK.ui.financeDetailsOpen = e.target.open;
+      }
+    }, true);
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        const lb = document.getElementById("lightbox-root");
+        const sec = document.getElementById("secondary-modal-root");
+        const pri = document.getElementById("modal-root");
+        if (lb && lb.innerHTML) NK.modals.closeLightbox();
+        else if (sec && sec.innerHTML) NK.modals.closeModal(true);
+        else if (pri && pri.innerHTML) NK.modals.closeModal(false);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        NK.modals.openGlobalSearchModal();
+      }
+    });
+  }
+
+  /* ---------- Bootstrap ---------- */
+  async function init() {
+    bindShell();
+    await NK.db.openDb();
+
+    let saved = await NK.db.loadState();
+    if (!saved || !Array.isArray(saved.tours)) {
+      saved = NK.db.createSampleState();
+      await NK.db.saveState(saved);
+    } else if (NK.db.migrateStateIfNeeded(saved)) {
+      await NK.db.saveState(saved);
+    }
+
+    NK.store.subscribe(renderApp);
+    NK.store.setState(saved, true);
+
+    const statusNote = document.getElementById("storage-status-note");
+    if (statusNote) {
+      statusNote.innerHTML = NK.db.isUsingFallback()
+        ? "Đang lưu tạm (localStorage).<br>Nên sao lưu .json thường xuyên."
+        : "Lưu offline (IndexedDB).<br>Hỗ trợ sao lưu .json &amp; .md.";
+    }
+
+    // Register Service Worker on http/https (skip silently on file://)
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
+
+    if (NK.sync) {
+      NK.sync.onStatus(updateSyncIndicator);
+      updateSyncIndicator();
+      if (NK.sync.isSignedIn() && navigator.onLine !== false) {
+        setTimeout(() => NK.sync.syncNow("merge", true), 800);
+      }
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", init);
+})(window);

@@ -1,0 +1,780 @@
+/* ==========================================================================
+   helpers.js — Shared pure utilities, parsers, image compression & map links
+   ========================================================================== */
+(function (global) {
+  "use strict";
+
+  const NK = (global.NK = global.NK || {});
+
+  const STOP_TYPES = {
+    sight: { label: "Tham quan", icon: "i-map-pin", badge: "badge-sight" },
+    hotel: { label: "Khách sạn", icon: "i-bed", badge: "badge-hotel" },
+    meal: { label: "Nhà hàng", icon: "i-utensils", badge: "badge-meal" },
+    rest: { label: "Trạm dừng", icon: "i-coffee", badge: "badge-rest" },
+    flight: { label: "Sân bay / Bay", icon: "i-plane", badge: "badge-flight" },
+    transit: { label: "Di chuyển", icon: "i-route", badge: "" }
+  };
+
+  const STOP_STATUSES = {
+    pending: { label: "Chưa đi", badge: "" },
+    current: { label: "Đang ở đây", badge: "badge-primary" },
+    done: { label: "Đã xong", badge: "badge-success" },
+    moved: { label: "Dời / Hủy", badge: "badge-warn" }
+  };
+
+  const DOC_OPTIONS = [
+    "Hộ chiếu gốc",
+    "Ảnh hộ chiếu",
+    "Visa",
+    "Vé cứng",
+    "Mã QR",
+    "Không cần"
+  ];
+
+  const WC_OPTIONS = [
+    "WC miễn phí",
+    "WC thu phí",
+    "WC rộng (đủ đoàn)",
+    "WC ít buồng",
+    "WC sạch"
+  ];
+
+  const WALK_OPTIONS = [
+    "Dễ",
+    "Vừa",
+    "Đi bộ nhiều",
+    "Nhiều dốc / bậc thang"
+  ];
+
+  const HOTEL_PHOTO_CHECKS = [
+    "Mặt tiền / Cửa khách sạn",
+    "Biển tên khách sạn",
+    "Sảnh / Lưu ý"
+  ];
+
+  const DEFAULT_CURRENCIES = ["VND", "RMB", "USD", "THB", "JPY", "KRW", "EUR"];
+
+  const CURRENCY_LABELS = {
+    VND: "₫",
+    RMB: "¥",
+    USD: "$",
+    THB: "฿",
+    JPY: "¥JP",
+    KRW: "₩",
+    EUR: "€"
+  };
+
+  function esc(str) {
+    if (str === null || str === undefined) return "";
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function nl2br(str) {
+    return esc(str).replace(/\n/g, "<br>");
+  }
+
+  function icon(id, cls) {
+    return `<svg class="icon ${cls || ""}" aria-hidden="true"><use href="#${esc(id)}"/></svg>`;
+  }
+
+  function uid(prefix) {
+    return (prefix || "id") + "_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
+  }
+
+  function normalizeKey(str) {
+    return String(str || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "d")
+      .toLowerCase()
+      .replace(/^(nghi dem tai|nhan phong|tra phong|tham quan ben ngoai|tham quan|an trua tai|an toi tai|an sang tai|bua trua:?|bua toi:?|khach san|ks\.?|nha hang|diem mua sam:?)\s+/gi, "")
+      .replace(/[^a-z0-9\u4e00-\u9fff]+/g, " ")
+      .trim();
+  }
+
+  function slugify(str) {
+    return String(str || "file")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "D")
+      .replace(/[^a-zA-Z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .toLowerCase() || "file";
+  }
+
+  function nowTimeStr() {
+    const d = new Date();
+    return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  }
+
+  function todayIso() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function fmtDateShort(iso) {
+    if (!iso) return "";
+    const parts = String(iso).slice(0, 10).split("-");
+    if (parts.length !== 3) return iso;
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+
+  function fmtDateTime(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso);
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mi = String(d.getMinutes()).padStart(2, "0");
+    return `${hh}:${mi} ${dd}/${mm}`;
+  }
+
+  function relativeTime(iso) {
+    if (!iso) return "";
+    const diffMs = Date.now() - new Date(iso).getTime();
+    if (isNaN(diffMs) || diffMs < 0) return "vừa xong";
+    const mins = Math.floor(diffMs / 60000);
+    if (mins < 2) return "vừa xong";
+    if (mins < 60) return `${mins} phút trước`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `${hours} giờ trước`;
+    const days = Math.floor(hours / 24);
+    if (days < 30) return `${days} ngày trước`;
+    const months = Math.floor(days / 30);
+    if (months < 12) return `${months} tháng trước`;
+    const years = Math.floor(months / 12);
+    return `${years} năm trước`;
+  }
+
+  function isStale(iso, daysThreshold) {
+    if (!iso) return false;
+    const diffDays = (Date.now() - new Date(iso).getTime()) / 86400000;
+    return diffDays >= (daysThreshold || 120);
+  }
+
+  function fmtNum(n, decimals) {
+    const val = Number(n) || 0;
+    const dec = decimals !== undefined ? decimals : (Math.abs(val % 1) > 0.001 ? 2 : 0);
+    return val.toLocaleString("vi-VN", {
+      minimumFractionDigits: dec,
+      maximumFractionDigits: dec
+    });
+  }
+
+  function fmtMoney(amount, currency) {
+    const cur = currency || "VND";
+    const val = Number(amount) || 0;
+    if (cur === "VND") return fmtNum(Math.round(val), 0) + " ₫";
+    const sym = CURRENCY_LABELS[cur] || cur;
+    return fmtNum(val) + " " + (cur === "RMB" ? "RMB" : cur === "USD" ? "USD" : sym);
+  }
+
+  function fmtSignedVnd(amount) {
+    const val = Math.round(Number(amount) || 0);
+    const sign = val > 0 ? "+" : "";
+    return sign + fmtNum(val, 0) + " ₫";
+  }
+
+  function fmtCountdown(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+    return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+  }
+
+  function parseNumber(raw) {
+    if (typeof raw === "number") return isNaN(raw) ? 0 : raw;
+    if (!raw) return 0;
+    const cleaned = String(raw).trim().replace(/\s+/g, "").replace(/,/g, ".");
+    // Handle Vietnamese thousand dots like 1.500.000
+    if (/^\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+      return Number(cleaned.replace(/\./g, "")) || 0;
+    }
+    return Number(cleaned.replace(/[^0-9.-]/g, "")) || 0;
+  }
+
+  /**
+   * Smart Vietnamese quick-expense parser
+   * Examples:
+   *  - "Nước suối 150 tệ" -> { note: "Nước suối", amount: 150, currency: "RMB" }
+   *  - "Gửi xe 50k" -> { note: "Gửi xe", amount: 50000, currency: "VND" }
+   *  - "Mua quà 1.5tr" -> { note: "Mua quà", amount: 1500000, currency: "VND" }
+   *  - "Tip tài xế 30 usd" -> { note: "Tip tài xế", amount: 30, currency: "USD" }
+   *  - "Thu option 250000" -> { note: "Thu option", amount: 250000, currency: "VND" }
+   */
+  function parseSmartExpense(input, defaultCurrency) {
+    const text = String(input || "").trim();
+    if (!text) return { note: "", amount: 0, currency: defaultCurrency || "VND" };
+
+    const regex = /(\d+(?:[.,]\d+)*)\s*(nhân dân tệ|triệu|trieu|nghìn|nghin|ngàn|euro|baht|bath|đồng|dong|vnd|rmb|cny|ndt|usd|thb|jpy|krw|eur|yên|yen|won|tệ|te|đô|do|tr|\$|đ|k)?(?=$|[\s,.;:!?()/\\\-–—])/gi;
+    let bestMatch = null;
+    let m;
+    while ((m = regex.exec(text)) !== null) {
+      // Skip numbers that look like times (e.g., 14:30)
+      const after = text[m.index + m[0].length] || "";
+      const before = text[m.index - 1] || "";
+      if (after === ":" || before === ":") continue;
+      if (m[2] || !bestMatch) {
+        bestMatch = m;
+        if (m[2]) break;
+      }
+    }
+
+    if (!bestMatch) {
+      return { note: text, amount: 0, currency: defaultCurrency || "VND" };
+    }
+
+    let rawNum = bestMatch[1];
+    const unit = (bestMatch[2] || "").toLowerCase().trim();
+    let num = 0;
+    if (/^\d{1,3}(\.\d{3})+$/.test(rawNum)) {
+      num = Number(rawNum.replace(/\./g, ""));
+    } else if (/^\d{1,3}(,\d{3})+$/.test(rawNum)) {
+      num = Number(rawNum.replace(/,/g, ""));
+    } else {
+      num = Number(rawNum.replace(",", "."));
+    }
+
+    let currency = defaultCurrency || "VND";
+    if (["k", "ngàn", "nghin", "nghìn"].includes(unit)) {
+      num *= 1000;
+      currency = "VND";
+    } else if (["tr", "triệu", "trieu"].includes(unit)) {
+      num *= 1000000;
+      currency = "VND";
+    } else if (["tệ", "te", "ndt", "rmb", "cny", "nhân dân tệ"].includes(unit)) {
+      currency = "RMB";
+    } else if (["usd", "đô", "do", "$"].includes(unit)) {
+      currency = "USD";
+    } else if (["baht", "bath", "thb"].includes(unit)) {
+      currency = "THB";
+    } else if (["yên", "yen", "jpy"].includes(unit)) {
+      currency = "JPY";
+    } else if (["won", "krw"].includes(unit)) {
+      currency = "KRW";
+    } else if (["eur", "euro"].includes(unit)) {
+      currency = "EUR";
+    } else if (["đ", "đồng", "dong", "vnd"].includes(unit)) {
+      currency = "VND";
+    }
+
+    const note = (text.slice(0, bestMatch.index) + " " + text.slice(bestMatch.index + bestMatch[0].length))
+      .replace(/(?:^|[\s])[-–—:,]+(?:$|[\s])/g, " ")
+      .replace(/^[\s\-–—:,]+|[\s\-–—:,]+$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    return {
+      note: note || text,
+      amount: isNaN(num) ? 0 : num,
+      currency
+    };
+  }
+
+  function compressImage(file, maxDim, quality) {
+    const limit = maxDim || 1280;
+    const q = quality || 0.72;
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Không đọc được file ảnh."));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("File không phải ảnh hợp lệ."));
+        img.onload = () => {
+          let w = img.width;
+          let h = img.height;
+          if (w > limit || h > limit) {
+            if (w >= h) {
+              h = Math.round((h * limit) / w);
+              w = limit;
+            } else {
+              w = Math.round((w * limit) / h);
+              h = limit;
+            }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          try {
+            const dataUrl = canvas.toDataURL("image/jpeg", q);
+            resolve({ dataUrl, width: w, height: h });
+          } catch (e) {
+            resolve({ dataUrl: reader.result, width: w, height: h });
+          }
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function buildRouteLinks(stops) {
+    const realStops = (stops || []).filter(
+      (s) => s.type !== "transit" && s.status !== "moved" && (s.localName || s.localAddress || s.address || s.title)
+    );
+    if (!realStops.length) return { google: "", amap: "", count: 0 };
+
+    const gQueries = realStops.map((s) =>
+      s.gps && s.gps.lat ? `${s.gps.lat},${s.gps.lng}` : (s.localAddress || s.address || s.localName || s.title)
+    );
+    const aQueries = realStops.map((s) => s.localName || s.localAddress || s.title || s.address);
+
+    let google = "";
+    if (gQueries.length === 1) {
+      google = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(gQueries[0]);
+    } else {
+      google = "https://www.google.com/maps/dir/" + gQueries.map((x) => encodeURIComponent(x)).join("/");
+    }
+
+    let amap = "";
+    if (aQueries.length === 1) {
+      amap = "https://uri.amap.com/search?keyword=" + encodeURIComponent(aQueries[0]);
+    } else {
+      const from = aQueries[0];
+      const to = aQueries[aQueries.length - 1];
+      const via = aQueries.length > 2 ? `&via=,,${encodeURIComponent(aQueries[1])}` : "";
+      amap = `https://uri.amap.com/navigation?from=,,${encodeURIComponent(from)}&to=,,${encodeURIComponent(to)}${via}&mode=car&callnative=1`;
+    }
+
+    return { google, amap, count: realStops.length };
+  }
+
+  function singleMapLinks(stop) {
+    const q = (stop.gps && stop.gps.lat)
+      ? `${stop.gps.lat},${stop.gps.lng}`
+      : (stop.localAddress || stop.address || stop.localName || stop.title || "");
+    const aq = stop.localName || stop.localAddress || stop.title || "";
+    return {
+      google: q ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q) : "",
+      amap: aq ? "https://uri.amap.com/search?keyword=" + encodeURIComponent(aq) : ""
+    };
+  }
+
+  async function copyText(text, okMsg) {
+    const str = String(text || "");
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(str);
+      } else {
+        throw new Error("no clipboard");
+      }
+      toast(okMsg || "Đã sao chép vào bộ nhớ tạm.");
+      return true;
+    } catch (_) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = str;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        toast(okMsg || "Đã sao chép vào bộ nhớ tạm.");
+        return true;
+      } catch (e) {
+        toast("Không sao chép tự động được, vui lòng bôi đen copy.");
+        return false;
+      }
+    }
+  }
+
+  function downloadFile(filename, content, mime) {
+    const blob = new Blob([content], { type: mime || "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function toast(msg, ms) {
+    const root = document.getElementById("toast-container");
+    if (!root) return;
+    const el = document.createElement("div");
+    el.className = "toast";
+    el.textContent = msg;
+    root.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = "0";
+      el.style.transition = "opacity 0.2s";
+      setTimeout(() => el.remove(), 220);
+    }, ms || 2400);
+  }
+
+  function createEmptyStop(type, partial) {
+    const base = {
+      id: uid("st"),
+      type: type || "sight",
+      title: "",
+      localName: "",
+      city: "",
+      address: "",
+      localAddress: "",
+      phone: "",
+      time: "",
+      actualStartTime: "",
+      actualEndTime: "",
+      status: "pending",
+      summary: "",
+      docs: [],
+      wcTags: [],
+      wcNote: "",
+      notes: "",
+      rules: "",
+      ticketing: "",
+      hours: "",
+      bestTime: "",
+      durationAvg: "",
+      walkLevel: "",
+      elderKids: "",
+      groupPhotoSpot: "",
+      waitCafe: "",
+      shoppingTips: "",
+      ticketPrices: "",
+      seasonNote: "",
+      planB: "",
+      isPlanB: false,
+      // Hotel specific
+      distanceCenter: "",
+      hotelGuestNotes: "",
+      pros: "",
+      cons: "",
+      nearbyEvening: "",
+      // Meal / Rest specific
+      tasteSpeed: "",
+      parkingStaff: "",
+      // Flight specific
+      flightNo: "",
+      terminal: "",
+      baggage: "",
+      taxRefund: "",
+      // Transit specific
+      distance: "",
+      duration: "",
+      // Common ratings & metadata
+      rating: 0,
+      preference: "", // "good" | "avoid" | ""
+      tags: [],
+      photos: [], // [{ id, caption, tag, createdAt }]
+      gps: null, // { lat, lng, label, savedAt }
+      placeId: null,
+      updatedAt: new Date().toISOString()
+    };
+    return Object.assign(base, partial || {});
+  }
+
+  function guessStopType(line) {
+    const l = String(line || "").toLowerCase();
+    if (/(chuyến bay|sân bay|nhà ga|cửa khẩu|nhập cảnh|xuất cảnh|(?:^|\s)(?:bay|ca\d{2,4}|vn\d{2,4}|vj\d{2,4})(?=$|\s|[,:]))/.test(l)) return "flight";
+    if (/(khách sạn|hotel|nghỉ đêm|nhận phòng|check[\s-]?in|homestay|resort)/.test(l)) return "hotel";
+    if (/(trạm dừng|dừng nghỉ|rest stop)/.test(l)) return "rest";
+    if (/(ăn sáng|ăn trưa|ăn tối|bữa trưa|bữa tối|nhà hàng|quán ăn|yến tiệc|buffet|mua sắm)/.test(l)) return "meal";
+    if (/(di chuyển.*\bkm|xe đưa đoàn.*tiếng)/.test(l)) return "transit";
+    return "sight";
+  }
+
+  function parseTextItinerary(rawText) {
+    const lines = String(rawText || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const days = [];
+    let currentDay = null;
+    const dayHeaderRe = /^(?:[*#•\-]+\s*)?(?:(?:tối|đêm|sáng|trưa|chiều)\s+)?(ngày|đêm|day)\s*\d+(\s*[:.\-–—(]|\s|$)/i;
+    const timeRe = /^(\d{1,2}[:h]\d{2})\s*[-–—:.]?\s*(.*)$/i;
+
+    for (const line of lines) {
+      if (dayHeaderRe.test(line)) {
+        const clean = line.replace(/^[*#•\-]+\s*/, "").replace(/[*]+$/g, "").trim();
+        currentDay = {
+          id: uid("day"),
+          title: clean,
+          subtitle: "",
+          dayAlert: "",
+          stops: []
+        };
+        days.push(currentDay);
+      } else {
+        if (!currentDay) {
+          currentDay = {
+            id: uid("day"),
+            title: "Ngày 1",
+            subtitle: "",
+            dayAlert: "",
+            stops: []
+          };
+          days.push(currentDay);
+        }
+        let body = line.replace(/^[*•\-–—+>]+\s*/, "").replace(/^\d+[.)]\s+/, "").trim();
+        let time = "";
+        const tm = body.match(timeRe);
+        if (tm) {
+          time = tm[1].replace(/h/i, ":").padStart(5, "0");
+          body = tm[2].trim();
+        }
+        if (!body) continue;
+        // Split title and note if separated by ":" or " - "
+        let title = body;
+        let summary = "";
+        const sep = body.match(/^([^:]{3,65}):\s+(.+)$/);
+        if (sep && !/^(ăn |bữa |điểm )/i.test(sep[1])) {
+          title = sep[1].trim();
+          summary = sep[2].trim();
+        }
+        const type = guessStopType(body);
+        const docs = [];
+        if (/hộ chiếu gốc/i.test(body)) docs.push("Hộ chiếu gốc");
+        else if (/hộ chiếu/i.test(body)) docs.push("Ảnh hộ chiếu");
+        if (/visa/i.test(body)) docs.push("Visa");
+        currentDay.stops.push(createEmptyStop(type, { title, time, summary, docs }));
+      }
+    }
+    return days;
+  }
+
+  /**
+   * Import reference JSON format from CONG_CU_HANH_TRINH (or generic tour JSON)
+   */
+  function parseReferenceJson(data) {
+    if (!data || typeof data !== "object") return null;
+    if (!Array.isArray(data.days)) return null;
+
+    const extractPhone = (str) => {
+      const m = String(str || "").match(/(?:ĐT|Tel|Phone|电话|電話)[:：\s]*([0-9+\-\s()]{7,20})/i);
+      return m ? m[1].trim() : "";
+    };
+
+    const days = data.days.map((d, idx) => {
+      const rawItems = Array.isArray(d.stops) ? d.stops : (Array.isArray(d.items) ? d.items : []);
+      const stops = rawItems.map((it) => {
+        let type = it.type || "sight";
+        if (type === "meal_shop") type = "meal";
+        if (!STOP_TYPES[type]) type = guessStopType(it.title);
+
+        const tags = Array.isArray(it.tags) ? it.tags.slice() : [];
+        const docs = Array.isArray(it.docs) ? it.docs.slice() : [];
+        const blob = `${it.securityNote || ""} ${it.summary || ""} ${tags.join(" ")}`;
+        if (!docs.length) {
+          if (/hộ chiếu gốc/i.test(blob)) docs.push("Hộ chiếu gốc");
+          else if (/hộ chiếu/i.test(blob)) docs.push("Ảnh hộ chiếu");
+          if (/visa/i.test(blob)) docs.push("Visa");
+        }
+
+        let walkLevel = it.walkLevel || "";
+        if (!walkLevel) {
+          if (/bậc|dốc/i.test(blob)) walkLevel = "Nhiều dốc / bậc thang";
+          else if (/đi bộ nhiều/i.test(blob)) walkLevel = "Đi bộ nhiều";
+        }
+
+        const flightMatch = String(it.title || "").match(/\b([A-Z]{2}\d{3,4})\b/);
+        return createEmptyStop(type, Object.assign({}, it, {
+          id: uid("st"),
+          type,
+          title: it.title || (type === "transit" ? "Di chuyển" : "Điểm dừng"),
+          localName: it.localName || "",
+          city: it.city || "",
+          address: it.address || "",
+          localAddress: it.localAddress || "",
+          phone: it.phone || extractPhone(it.address || it.localAddress),
+          time: it.time || "",
+          summary: it.summary || it.description || it.roadNote || "",
+          notes: it.notes || (it.description && it.summary ? it.description : ""),
+          rules: it.rules || it.securityNote || "",
+          wcNote: it.wcNote || "",
+          wcTags: Array.isArray(it.wcTags) ? it.wcTags.slice() : [],
+          groupPhotoSpot: it.groupPhotoSpot || it.photoTip || "",
+          shoppingTips: it.shoppingTips || it.snacks || "",
+          hours: it.hours || it.closingTime || "",
+          planB: it.planB || it.fallbackNote || "",
+          docs,
+          walkLevel,
+          tags,
+          distance: it.distance || "",
+          duration: it.duration || "",
+          flightNo: it.flightNo || (flightMatch ? flightMatch[1] : ""),
+          terminal: it.terminal || "",
+          baggage: it.baggage || "",
+          taxRefund: it.taxRefund || "",
+          hotelGuestNotes: type === "hotel" ? (it.hotelGuestNotes || it.summary || "") : "",
+          distanceCenter: it.distanceCenter || "",
+          pros: it.pros || "",
+          cons: it.cons || "",
+          photos: [],
+          status: "pending"
+        }));
+      });
+
+      return {
+        id: uid("day"),
+        title: d.title || `Ngày ${idx + 1}`,
+        subtitle: d.subtitle || "",
+        dayAlert: d.dayAlert || "",
+        stops
+      };
+    });
+
+    const rates = Object.assign(
+      { VND: 1, RMB: 4000, USD: 25500, THB: 750, JPY: 170, KRW: 19, EUR: 27500 },
+      (data.rates && typeof data.rates === "object") ? data.rates : {}
+    );
+    if (data.currency && data.currency.code && data.currency.rate) {
+      rates[String(data.currency.code).toUpperCase()] = Number(data.currency.rate) || 1;
+    }
+
+    // Extract flights info from explicit fields or first/last flight stop
+    const allStops = days.flatMap((d) => d.stops);
+    const flights = allStops.filter((s) => s.type === "flight");
+    const outF = flights[0];
+    const retF = flights.length > 1 ? flights[flights.length - 1] : null;
+    const firstHotel = allStops.find((s) => s.type === "hotel");
+
+    return {
+      title: data.title || "Tour nhập từ JSON",
+      route: data.route || (data.title || "").split("(")[0].trim(),
+      departureDate: data.departureDate || todayIso(),
+      durationText: data.durationText || `${days.length} ngày`,
+      primaryForeign: data.primaryForeign || ((data.currency && data.currency.code) ? String(data.currency.code).toUpperCase() : "RMB"),
+      rates,
+      days,
+      contacts: Object.assign(
+        firstHotel ? { hotelName: firstHotel.title.replace(/^(Nghỉ đêm tại|Nhận phòng)\s+/i, "").trim(), hotelPhone: firstHotel.phone || "" } : {},
+        (data.contacts && typeof data.contacts === "object") ? data.contacts : {}
+      ),
+      tipConfig: (data.tipConfig && typeof data.tipConfig === "object") ? data.tipConfig : null,
+      checklistsOverride: (data.checklists && typeof data.checklists === "object") ? data.checklists : null,
+      extraPreChecklist: Array.isArray(data.checklist) ? data.checklist : null,
+      quickNotes: Array.isArray(data.quickNotes) ? data.quickNotes : null,
+      flightOut: data.flightOut || (outF ? {
+        flightNo: outF.flightNo || outF.title,
+        terminal: outF.terminal || "",
+        time: outF.time || "",
+        gatePickup: data.groupNote || "",
+        baggage: outF.baggage || "",
+        taxRefund: outF.taxRefund || "",
+        note: outF.rules || ""
+      } : null),
+      flightBack: data.flightBack || (retF ? {
+        flightNo: retF.flightNo || retF.title,
+        terminal: retF.terminal || "",
+        time: retF.time || "",
+        gatePickup: "",
+        baggage: retF.baggage || "",
+        taxRefund: retF.taxRefund || "",
+        note: retF.rules || ""
+      } : null)
+    };
+  }
+
+  function inspectJsonFile(json, filename) {
+    if (!json || typeof json !== "object") return null;
+    if (json.format === "nhat-ky-hdv-backup-v1" && json.state && typeof json.state === "object") {
+      return {
+        kind: "backup",
+        filename: filename || "",
+        exportedAt: json.exportedAt || "",
+        tourCount: Array.isArray(json.state.tours) ? json.state.tours.length : 0,
+        placeCount: Array.isArray(json.state.places) ? json.state.places.length : 0,
+        photoCount: json.photos && typeof json.photos === "object" ? Object.keys(json.photos).length : 0,
+        payload: json
+      };
+    }
+    if (json.format === "nhat-ky-hdv-tour-v1" && json.tour && typeof json.tour === "object" && Array.isArray(json.tour.days)) {
+      const t = json.tour;
+      return {
+        kind: "tour-archive",
+        filename: filename || "",
+        exportedAt: json.exportedAt || "",
+        title: t.title || "Hồ sơ tour",
+        departureDate: t.departureDate || "",
+        dayCount: t.days.length,
+        stopCount: t.days.reduce((s, d) => s + (Array.isArray(d.stops) ? d.stops.length : 0), 0),
+        expenseCount: (t.finance && Array.isArray(t.finance.expenses)) ? t.finance.expenses.length : 0,
+        photoCount: json.photos && typeof json.photos === "object" ? Object.keys(json.photos).length : 0,
+        payload: json
+      };
+    }
+    const parsed = parseReferenceJson(json);
+    if (parsed) {
+      return {
+        kind: "itinerary",
+        filename: filename || "",
+        parsed
+      };
+    }
+    return null;
+  }
+
+  function cloneDeep(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  function debounce(fn, wait) {
+    let t;
+    return function () {
+      const args = arguments;
+      clearTimeout(t);
+      t = setTimeout(() => fn.apply(this, args), wait || 200);
+    };
+  }
+
+  NK.STOP_TYPES = STOP_TYPES;
+  NK.STOP_STATUSES = STOP_STATUSES;
+  NK.DOC_OPTIONS = DOC_OPTIONS;
+  NK.WC_OPTIONS = WC_OPTIONS;
+  NK.WALK_OPTIONS = WALK_OPTIONS;
+  NK.HOTEL_PHOTO_CHECKS = HOTEL_PHOTO_CHECKS;
+  NK.DEFAULT_CURRENCIES = DEFAULT_CURRENCIES;
+  NK.CURRENCY_LABELS = CURRENCY_LABELS;
+
+  NK.h = {
+    esc,
+    nl2br,
+    icon,
+    uid,
+    normalizeKey,
+    slugify,
+    nowTimeStr,
+    todayIso,
+    fmtDateShort,
+    fmtDateTime,
+    relativeTime,
+    isStale,
+    fmtNum,
+    fmtMoney,
+    fmtSignedVnd,
+    fmtCountdown,
+    parseNumber,
+    parseSmartExpense,
+    compressImage,
+    buildRouteLinks,
+    singleMapLinks,
+    copyText,
+    downloadFile,
+    toast,
+    createEmptyStop,
+    guessStopType,
+    parseTextItinerary,
+    parseReferenceJson,
+    inspectJsonFile,
+    cloneDeep,
+    debounce
+  };
+})(window);

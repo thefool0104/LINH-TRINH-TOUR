@@ -1,0 +1,1403 @@
+/* ==========================================================================
+   modals.js — Stop/Place editor, Tour manager, Search, Zalo, Diff, Lightbox
+   ========================================================================== */
+(function (global) {
+  "use strict";
+
+  const NK = (global.NK = global.NK || {});
+
+  let editorCtx = null; // { mode: "stop"|"place", isNew, dayIndex, draft, syncToKb, pendingPhotoCaption }
+  let tourCreateTab = "form"; // form | paste | json
+  let parsedJsonPreview = null;
+
+  function modalRoot(secondary) {
+    return document.getElementById(secondary ? "secondary-modal-root" : "modal-root");
+  }
+
+  function closeModal(secondary) {
+    const root = modalRoot(secondary);
+    if (root) root.innerHTML = "";
+    if (!secondary) {
+      editorCtx = null;
+      parsedJsonPreview = null;
+    }
+  }
+
+  function closeAllModals() {
+    closeModal(true);
+    closeModal(false);
+    closeLightbox();
+  }
+
+  function closeLightbox() {
+    const lb = document.getElementById("lightbox-root");
+    if (lb) lb.innerHTML = "";
+  }
+
+  async function openLightbox(photoId, caption) {
+    const lb = document.getElementById("lightbox-root");
+    if (!lb) return;
+    const dataUrl = await NK.db.getPhoto(photoId);
+    if (!dataUrl) {
+      NK.h.toast("Không tìm thấy dữ liệu ảnh này.");
+      return;
+    }
+    lb.innerHTML = `
+      <div class="modal-backdrop lightbox-backdrop" data-action="close-lightbox">
+        <div style="max-width:96vw;max-height:92dvh;display:flex;flex-direction:column;align-items:center;gap:10px;" data-stop-propagation="1">
+          <img src="${dataUrl}" alt="${NK.h.esc(caption || "")}" style="max-width:94vw;max-height:80dvh;border-radius:10px;object-fit:contain;background:#000;">
+          <div style="display:flex;align-items:center;gap:12px;color:#FFFFFF;font-size:14px;">
+            <span>${NK.h.esc(caption || "")}</span>
+            <button type="button" class="btn btn-sm" style="background:#FFFFFF;color:#111;border:none;" data-action="close-lightbox">Đóng</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openAddressCard(stop) {
+    const lb = document.getElementById("lightbox-root");
+    if (!lb || !stop) return;
+    const { esc, icon } = NK.h;
+    lb.innerHTML = `
+      <div class="address-card-overlay">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:13px;font-weight:700;color:#64748B;text-transform:uppercase;letter-spacing:0.05em;">Thẻ địa chỉ khách sạn</span>
+          <button type="button" class="btn btn-sm" style="border-color:#0F172A;color:#0F172A;background:#FFF;" data-action="close-lightbox">Đóng</button>
+        </div>
+        <div class="address-card-content">
+          ${stop.localName ? `<div class="address-card-local">${esc(stop.localName)}</div>` : ""}
+          ${stop.localAddress ? `<div class="address-card-sub" style="font-weight:700;color:#0F172A;">${esc(stop.localAddress)}</div>` : ""}
+          <div class="address-card-sub">${esc(stop.title)}</div>
+          ${stop.address ? `<div class="address-card-sub" style="font-size:15px;color:#475569;">${esc(stop.address)}</div>` : ""}
+          ${stop.phone ? `<a class="address-card-phone" href="tel:${esc(stop.phone.replace(/\s+/g, ""))}">${icon("i-phone")} ${esc(stop.phone)}</a>` : ""}
+        </div>
+        <div style="text-align:center;font-size:12.5px;color:#64748B;">
+          Chụp màn hình thẻ này gửi cho khách cầm theo khi tự do buổi tối.
+        </div>
+      </div>
+    `;
+  }
+
+  /* ---------- Stop / Place Detail Editor ---------- */
+  function openStopEditor(mode, dayIndex, itemId, defaultType) {
+    const store = NK.store;
+    const h = NK.h;
+    let draft;
+    let isNew = false;
+
+    if (mode === "place") {
+      if (itemId) {
+        const found = store.getState().places.find((p) => p.id === itemId);
+        if (!found) return;
+        draft = h.createEmptyStop(found.type, h.cloneDeep(found));
+      } else {
+        draft = h.createEmptyStop(defaultType || "sight");
+        draft.id = h.uid("pl");
+        isNew = true;
+      }
+    } else {
+      const tour = store.getActiveTour();
+      if (!tour) return;
+      const day = tour.days[dayIndex];
+      if (!day) return;
+      if (itemId) {
+        const found = day.stops.find((s) => s.id === itemId);
+        if (!found) return;
+        draft = h.createEmptyStop(found.type, h.cloneDeep(found));
+      } else {
+        draft = h.createEmptyStop(defaultType || "sight");
+        isNew = true;
+      }
+    }
+
+    editorCtx = {
+      mode,
+      isNew,
+      dayIndex: dayIndex || 0,
+      draft,
+      syncToKb: mode === "place" ? true : (draft.type !== "flight" && draft.type !== "transit"),
+      pendingPhotoCaption: ""
+    };
+    renderStopEditor();
+  }
+
+  function syncDraftFromForm() {
+    if (!editorCtx) return;
+    const form = document.getElementById("stop-editor-form");
+    if (!form) return;
+    const d = editorCtx.draft;
+    form.querySelectorAll("[data-df]").forEach((el) => {
+      const f = el.getAttribute("data-df");
+      if (el.type === "checkbox") {
+        d[f] = el.checked;
+      } else {
+        d[f] = el.value;
+      }
+    });
+    const tagsEl = form.querySelector("#df-tags-str");
+    if (tagsEl) {
+      d.tags = tagsEl.value.split(",").map((x) => x.trim()).filter(Boolean);
+    }
+    const syncEl = form.querySelector("#df-sync-kb");
+    if (syncEl) editorCtx.syncToKb = syncEl.checked;
+  }
+
+  function renderStopEditor() {
+    if (!editorCtx) return;
+    const { esc, icon, relativeTime, singleMapLinks } = NK.h;
+    const store = NK.store;
+    const d = editorCtx.draft;
+    const isPlace = editorCtx.mode === "place";
+    const type = d.type;
+    const kbMatch = (!isPlace && !editorCtx.isNew) || (!isPlace && d.title)
+      ? store.findMatchingPlace(d)
+      : null;
+    const missingHotel = type === "hotel" ? store.getMissingHotelPhotos(d) : [];
+    const maps = singleMapLinks(d);
+
+    const allowedTypes = isPlace ? ["sight", "hotel", "meal", "rest"] : ["sight", "hotel", "meal", "rest", "flight", "transit"];
+    const typeChips = allowedTypes.map((k) => {
+      const m = NK.STOP_TYPES[k];
+      return `<button type="button" class="chip ${type === k ? "selected" : ""}" data-action="ed-set-type" data-val="${k}">${icon(m.icon, "icon-sm")} ${esc(m.label)}</button>`;
+    }).join("");
+
+    const docChips = NK.DOC_OPTIONS.map((opt) => {
+      const active = (d.docs || []).includes(opt);
+      const cls = active ? ((opt === "Hộ chiếu gốc" || opt === "Visa") ? "selected-danger" : "selected") : "";
+      return `<button type="button" class="chip ${cls}" data-action="ed-toggle-arr" data-field="docs" data-val="${esc(opt)}">${esc(opt)}</button>`;
+    }).join("");
+
+    const wcChips = NK.WC_OPTIONS.map((opt) => {
+      const active = (d.wcTags || []).includes(opt);
+      return `<button type="button" class="chip ${active ? "selected" : ""}" data-action="ed-toggle-arr" data-field="wcTags" data-val="${esc(opt)}">${esc(opt)}</button>`;
+    }).join("");
+
+    const walkChips = NK.WALK_OPTIONS.map((opt) => `
+      <button type="button" class="chip ${d.walkLevel === opt ? "selected" : ""}" data-action="ed-set-val" data-field="walkLevel" data-val="${esc(d.walkLevel === opt ? "" : opt)}">${esc(opt)}</button>
+    `).join("");
+
+    const photoSection = type !== "transit" ? `
+      <div class="field" style="margin-top:12px;">
+        <label>Ảnh thực tế (${(d.photos || []).length}) — tự nén nhẹ để xem nhanh offline</label>
+        ${type === "hotel" && missingHotel.length ? `
+          <div class="alert-strip" style="margin-top:0;margin-bottom:8px;">
+            ${icon("i-camera", "icon-sm")}
+            <div>
+              <strong>Nhắc chụp ảnh khách sạn:</strong> bấm vào mục bên dưới để chụp và gắn chú thích tự động:
+              <div class="btn-row" style="margin-top:6px;">
+                ${missingHotel.map((lbl) => `
+                  <button type="button" class="btn btn-xs" style="background:#FFF;color:#111;" data-action="ed-capture-labeled" data-caption="${esc(lbl)}">${icon("i-camera", "icon-sm")} ${esc(lbl)}</button>
+                `).join("")}
+              </div>
+            </div>
+          </div>
+        ` : ""}
+        <div class="btn-row" style="margin-bottom:8px;">
+          <button type="button" class="btn btn-sm btn-primary" data-action="ed-trigger-camera">${icon("i-camera", "icon-sm")} Chụp ảnh nhanh</button>
+          <button type="button" class="btn btn-sm" data-action="ed-trigger-gallery">${icon("i-image", "icon-sm")} Chọn từ máy</button>
+          ${type === "meal" ? `<button type="button" class="btn btn-xs" data-action="ed-capture-labeled" data-caption="Mâm cơm thực tế">Chụp mâm cơm</button>` : ""}
+          ${type === "sight" ? `<button type="button" class="btn btn-xs" data-action="ed-capture-labeled" data-caption="Góc chụp cả đoàn">Góc chụp đoàn</button>` : ""}
+          ${type === "sight" ? `<button type="button" class="btn btn-xs" data-action="ed-capture-labeled" data-caption="Điểm đỗ xe / Tập trung">Chỗ đỗ xe</button>` : ""}
+          <input type="file" id="ed-camera-input" accept="image/*" capture="environment" class="sr-only" data-action="ed-upload-photos">
+          <input type="file" id="ed-gallery-input" accept="image/*" multiple class="sr-only" data-action="ed-upload-photos">
+        </div>
+        ${(d.photos || []).length ? `
+          <div class="photo-grid">
+            ${d.photos.map((p) => {
+              const cached = NK.db.getCachedPhoto(p.id);
+              return `
+                <div class="photo-thumb">
+                  <div class="photo-thumb-img-wrap" data-action="open-lightbox" data-photo-id="${esc(p.id)}" data-caption="${esc(p.caption || d.title)}">
+                    <img ${cached ? `src="${cached}" data-loaded="${esc(p.id)}"` : ""} data-photo-id="${esc(p.id)}" alt="${esc(p.caption || "")}">
+                    <button type="button" class="photo-del-btn" data-action="ed-del-photo" data-photo-id="${esc(p.id)}" title="Xóa ảnh">×</button>
+                  </div>
+                  <input type="text" class="photo-caption-input" value="${esc(p.caption || "")}" placeholder="Chú thích ngắn..." data-action="ed-photo-caption" data-photo-id="${esc(p.id)}">
+                </div>
+              `;
+            }).join("")}
+          </div>
+        ` : ""}
+      </div>
+    ` : "";
+
+    let typeSpecificCore = "";
+    let typeSpecificMore = "";
+
+    if (type === "sight") {
+      typeSpecificCore = `
+        <div class="field">
+          <label>Thông tin ngắn ("30 giây cầm mic" trước khi tới điểm)</label>
+          <textarea class="textarea" data-df="summary" placeholder="3 ý ngắn: Điểm này có gì đặc biệt? Cần nhắc khách điều gì?">${esc(d.summary)}</textarea>
+        </div>
+        <div class="field">
+          <label>Giấy tờ cần mang</label>
+          <div class="chip-group">${docChips}</div>
+        </div>
+        <div class="field">
+          <label>Vị trí &amp; tình trạng nhà vệ sinh (WC)</label>
+          <div class="chip-group" style="margin-bottom:6px;">${wcChips}</div>
+          <input type="text" class="input input-sm" data-df="wcNote" value="${esc(d.wcNote)}" placeholder="VD: Bên trái cổng vào, miễn phí, nhiều buồng">
+        </div>
+        <div class="field">
+          <label>Lưu ý đặc thù &amp; Điều cấm kỵ tại điểm</label>
+          <textarea class="textarea" style="min-height:64px;" data-df="rules" placeholder="VD: Cấm mặc váy ngắn, cấm bật lửa/flycam, cấm chụp ảnh bên trong...">${esc(d.rules)}</textarea>
+        </div>
+        <div class="field">
+          <label>Ghi chú cá nhân (để lần sau đọc lại nhớ ngay)</label>
+          <textarea class="textarea" data-df="notes" placeholder="Kinh nghiệm thực tế, lối tắt, mẹo dẫn đoàn...">${esc(d.notes)}</textarea>
+        </div>
+      `;
+      typeSpecificMore = `
+        <div class="grid-2" style="margin-top:8px;">
+          <div class="field">
+            <label>Tên bản địa (nếu có)</label>
+            <input type="text" class="input input-sm" data-df="localName" value="${esc(d.localName)}">
+          </div>
+          <div class="field">
+            <label>Thành phố / Khu vực</label>
+            <input type="text" class="input input-sm" data-df="city" value="${esc(d.city)}">
+          </div>
+        </div>
+        <div class="field">
+          <label>Địa chỉ</label>
+          <input type="text" class="input input-sm" data-df="address" value="${esc(d.address)}">
+        </div>
+        <div class="field">
+          <label>Thủ tục vào cổng / Đổi vé đoàn</label>
+          <input type="text" class="input input-sm" data-df="ticketing" value="${esc(d.ticketing)}" placeholder="Cổng Đông/Tây? Đổi vé ở đâu? Có lối HDV riêng?">
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label>Giờ mở / đóng cửa (ngày nghỉ định kỳ)</label>
+            <input type="text" class="input input-sm" data-df="hours" value="${esc(d.hours)}" placeholder="VD: 08:30–17:00, nghỉ thứ Hai">
+          </div>
+          <div class="field">
+            <label>Giờ đẹp nhất nên có mặt (show/tàu/cáp)</label>
+            <input type="text" class="input input-sm" data-df="bestTime" value="${esc(d.bestTime)}" placeholder="VD: Có mặt trước 40 phút">
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label>Thời lượng tham quan TB</label>
+            <input type="text" class="input input-sm" data-df="durationAvg" value="${esc(d.durationAvg)}" placeholder="VD: 1.5 – 2 tiếng (~3 km)">
+          </div>
+          <div class="field">
+            <label>Mức độ đi bộ / bậc thang</label>
+            <div class="chip-group">${walkChips}</div>
+          </div>
+        </div>
+        <div class="field">
+          <label>Lưu ý Người lớn tuổi &amp; Trẻ nhỏ</label>
+          <input type="text" class="input input-sm" data-df="elderKids" value="${esc(d.elderKids)}" placeholder="Xe đẩy/xe lăn, ghế nghỉ, miễn/giảm vé trẻ <1m2, >60 tuổi...">
+        </div>
+        <div class="field">
+          <label>Góc chụp ảnh tập thể cả đoàn (30–40 khách)</label>
+          <input type="text" class="input input-sm" data-df="groupPhotoSpot" value="${esc(d.groupPhotoSpot)}" placeholder="Góc không ngược sáng, không chắn lối...">
+        </div>
+        <div class="field">
+          <label>Chỗ ngồi chờ / Quán cà phê gần cổng</label>
+          <input type="text" class="input input-sm" data-df="waitCafe" value="${esc(d.waitCafe)}" placeholder="Cho khách mệt ngồi đợi đoàn quay ra">
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label>Đặc sản / Mua sắm / Mẹo giá cả</label>
+            <input type="text" class="input input-sm" data-df="shoppingTips" value="${esc(d.shoppingTips)}">
+          </div>
+          <div class="field">
+            <label>Giá vé / Xe điện / Cáp treo thực tế</label>
+            <input type="text" class="input input-sm" data-df="ticketPrices" value="${esc(d.ticketPrices)}">
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label>Lưu ý theo mùa / thời tiết</label>
+            <input type="text" class="input input-sm" data-df="seasonNote" value="${esc(d.seasonNote)}">
+          </div>
+          <div class="field">
+            <label>Điểm thay thế dự phòng (Plan B)</label>
+            <input type="text" class="input input-sm" data-df="planB" value="${esc(d.planB)}" placeholder="VD: Cung Vương Phủ nếu hết vé">
+          </div>
+        </div>
+        <div class="field">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+            <input type="checkbox" data-df="isPlanB" ${d.isPlanB ? "checked" : ""} style="width:17px;height:17px;accent-color:var(--primary);">
+            <span>Đánh dấu bản thân điểm này là <strong>Điểm dự phòng (Plan B)</strong></span>
+          </label>
+        </div>
+      `;
+    } else if (type === "hotel") {
+      typeSpecificCore = `
+        <div class="grid-2">
+          <div class="field">
+            <label>Tên khách sạn (bản địa / tiếng Anh)</label>
+            <input type="text" class="input input-sm" data-df="localName" value="${esc(d.localName)}" placeholder="Dùng để in trên Thẻ địa chỉ">
+          </div>
+          <div class="field">
+            <label>Khoảng cách tới trung tâm</label>
+            <input type="text" class="input input-sm" data-df="distanceCenter" value="${esc(d.distanceCenter)}" placeholder="VD: ~8 km (~20 phút xe)">
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label>Địa chỉ bản địa (cho taxi đọc)</label>
+            <input type="text" class="input input-sm" data-df="localAddress" value="${esc(d.localAddress)}">
+          </div>
+          <div class="field">
+            <label>SĐT Lễ tân</label>
+            <div class="input-group">
+              <input type="tel" class="input input-sm" data-df="phone" value="${esc(d.phone)}" placeholder="Số điện thoại lễ tân">
+              ${d.phone ? `<a class="btn btn-sm" href="tel:${esc(d.phone.replace(/\s+/g, ""))}">${icon("i-phone", "icon-sm")}</a>` : ""}
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <label>Dặn dò của khách sạn đối với khách</label>
+          <textarea class="textarea" data-df="hotelGuestNotes" placeholder="Giờ ăn sáng, mật khẩu Wi-Fi, thẻ từ, tiền cọc phòng, City Tax, thang máy, bàn chải...">${esc(d.hotelGuestNotes)}</textarea>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label style="color:var(--success);">Ưu thế (Ưu điểm)</label>
+            <textarea class="textarea" style="min-height:68px;" data-df="pros" placeholder="Phòng rộng, sạch, ăn sáng ngon, gần trung tâm...">${esc(d.pros)}</textarea>
+          </div>
+          <div class="field">
+            <label style="color:var(--danger);">Khuyết điểm</label>
+            <textarea class="textarea" style="min-height:68px;" data-df="cons" placeholder="Thang máy chậm, cách âm kém, xa trung tâm...">${esc(d.cons)}</textarea>
+          </div>
+        </div>
+        <div class="btn-row" style="margin-bottom:4px;">
+          <button type="button" class="btn btn-sm" data-action="ed-show-address-card">${icon("i-maximize", "icon-sm")} Hiện thẻ địa chỉ cỡ lớn</button>
+        </div>
+      `;
+      typeSpecificMore = `
+        <div class="grid-2" style="margin-top:8px;">
+          <div class="field">
+            <label>Thành phố / Khu vực</label>
+            <input type="text" class="input input-sm" data-df="city" value="${esc(d.city)}" placeholder="Để lọc & so sánh khách sạn cùng TP">
+          </div>
+          <div class="field">
+            <label>Địa chỉ tiếng Việt / tiếng Anh</label>
+            <input type="text" class="input input-sm" data-df="address" value="${esc(d.address)}">
+          </div>
+        </div>
+        <div class="field">
+          <label>Quanh đây buổi tối có gì? (ăn uống, chợ đêm, siêu thị, hiệu thuốc)</label>
+          <input type="text" class="input input-sm" data-df="nearbyEvening" value="${esc(d.nearbyEvening)}">
+        </div>
+        <div class="field">
+          <label>Lưu ý theo mùa (máy sưởi / điều hòa)</label>
+          <input type="text" class="input input-sm" data-df="seasonNote" value="${esc(d.seasonNote)}">
+        </div>
+        <div class="field">
+          <label>Ghi chú cá nhân khác</label>
+          <textarea class="textarea" style="min-height:60px;" data-df="notes">${esc(d.notes)}</textarea>
+        </div>
+      `;
+    } else if (type === "meal" || type === "rest") {
+      typeSpecificCore = `
+        <div class="field">
+          <label>${type === "rest" ? "Đồ ăn / Cà phê / Mức độ sạch sẽ" : "Khẩu vị & Tốc độ lên món"}</label>
+          <textarea class="textarea" data-df="tasteSpeed" placeholder="${type === "rest" ? "Có cà phê, đồ ăn nóng không? Sạch sẽ không?" : "Hợp khẩu vị khách Việt không? Lên món nhanh/chậm? Món nào nên dặn bếp?"}">${esc(d.tasteSpeed)}</textarea>
+        </div>
+        <div class="field">
+          <label>Tình trạng nhà vệ sinh (WC) cho đoàn</label>
+          <div class="chip-group" style="margin-bottom:6px;">${wcChips}</div>
+          <input type="text" class="input input-sm" data-df="wcNote" value="${esc(d.wcNote)}" placeholder="Số buồng, vị trí, có đủ cho đoàn 30–40 khách không?">
+        </div>
+        <div class="field">
+          <label>Chỗ đỗ xe &amp; Bữa ăn riêng cho HDV / Tài xế</label>
+          <input type="text" class="input input-sm" data-df="parkingStaff" value="${esc(d.parkingStaff)}" placeholder="Xe 45 chỗ vào được không? Có phòng riêng / mâm nội bộ?">
+        </div>
+        <div class="field">
+          <label>Ghi chú cá nhân</label>
+          <textarea class="textarea" style="min-height:60px;" data-df="notes">${esc(d.notes)}</textarea>
+        </div>
+      `;
+      typeSpecificMore = `
+        <div class="grid-3" style="margin-top:8px;">
+          <div class="field">
+            <label>Tên bản địa</label>
+            <input type="text" class="input input-sm" data-df="localName" value="${esc(d.localName)}">
+          </div>
+          <div class="field">
+            <label>Thành phố / Tuyến đường</label>
+            <input type="text" class="input input-sm" data-df="city" value="${esc(d.city)}">
+          </div>
+          <div class="field">
+            <label>SĐT liên hệ</label>
+            <input type="tel" class="input input-sm" data-df="phone" value="${esc(d.phone)}">
+          </div>
+        </div>
+        <div class="field">
+          <label>Địa chỉ</label>
+          <input type="text" class="input input-sm" data-df="address" value="${esc(d.address)}">
+        </div>
+      `;
+    } else if (type === "flight") {
+      typeSpecificCore = `
+        <div class="grid-2">
+          <div class="field">
+            <label>Số hiệu chuyến bay</label>
+            <input type="text" class="input input-sm" data-df="flightNo" value="${esc(d.flightNo)}" placeholder="VD: CA884">
+          </div>
+          <div class="field">
+            <label>Nhà ga (T1/T2)</label>
+            <input type="text" class="input input-sm" data-df="terminal" value="${esc(d.terminal)}" placeholder="VD: T2 Quốc tế">
+          </div>
+        </div>
+        <div class="field">
+          <label>Giấy tờ cần mang</label>
+          <div class="chip-group">${docChips}</div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label>Định mức hành lý</label>
+            <input type="text" class="input input-sm" data-df="baggage" value="${esc(d.baggage)}" placeholder="VD: Ký gửi 23kg · Xách tay 5kg">
+          </div>
+          <div class="field">
+            <label>Vị trí hoàn thuế (Tax Refund)</label>
+            <input type="text" class="input input-sm" data-df="taxRefund" value="${esc(d.taxRefund)}">
+          </div>
+        </div>
+        <div class="field">
+          <label>Tóm tắt / Quầy check-in / Điểm hẹn</label>
+          <textarea class="textarea" data-df="summary">${esc(d.summary)}</textarea>
+        </div>
+        <div class="field">
+          <label>Lưu ý an ninh / Hải quan</label>
+          <textarea class="textarea" style="min-height:60px;" data-df="rules">${esc(d.rules)}</textarea>
+        </div>
+      `;
+    } else if (type === "transit") {
+      typeSpecificCore = `
+        <div class="grid-2">
+          <div class="field">
+            <label>Quãng đường</label>
+            <input type="text" class="input input-sm" data-df="distance" value="${esc(d.distance)}" placeholder="VD: ~140 km">
+          </div>
+          <div class="field">
+            <label>Thời lượng dự kiến</label>
+            <input type="text" class="input input-sm" data-df="duration" value="${esc(d.duration)}" placeholder="VD: ~3 tiếng">
+          </div>
+        </div>
+        <div class="field">
+          <label>Ghi chú cung đường</label>
+          <textarea class="textarea" data-df="summary">${esc(d.summary)}</textarea>
+        </div>
+        <div class="field">
+          <label>Gợi ý dừng WC</label>
+          <input type="text" class="input input-sm" data-df="wcNote" value="${esc(d.wcNote)}">
+        </div>
+      `;
+    }
+
+    const ratingBlock = ["sight", "hotel", "meal", "rest"].includes(type) ? `
+      <div class="grid-2" style="margin-top:8px;">
+        <div class="field">
+          <label>Chấm điểm cá nhân</label>
+          <div class="stars">
+            ${[1, 2, 3, 4, 5].map((n) => `
+              <button type="button" class="star-btn ${(d.rating || 0) >= n ? "on" : ""}" data-action="ed-set-rating" data-val="${n}">★</button>
+            `).join("")}
+            ${d.rating ? `<button type="button" class="btn btn-xs btn-ghost muted" data-action="ed-set-rating" data-val="0">Xóa</button>` : ""}
+          </div>
+        </div>
+        <div class="field">
+          <label>Nhãn cá nhân</label>
+          <div class="chip-group">
+            <button type="button" class="chip ${d.preference === "good" ? "selected-success" : ""}" data-action="ed-set-val" data-field="preference" data-val="${d.preference === "good" ? "" : "good"}">Nên quay lại</button>
+            <button type="button" class="chip ${d.preference === "avoid" ? "selected-danger" : ""}" data-action="ed-set-val" data-field="preference" data-val="${d.preference === "avoid" ? "" : "avoid"}">Cần né</button>
+          </div>
+        </div>
+      </div>
+      <div class="field">
+        <label for="df-tags-str">Thẻ tìm kiếm (Tags, ngăn cách bằng dấu phẩy)</label>
+        <input type="text" id="df-tags-str" class="input input-sm" value="${esc((d.tags || []).join(", "))}" placeholder="VD: UNESCO, An ninh chặt, Bắc Kinh">
+      </div>
+    ` : "";
+
+    const gpsBlock = type !== "transit" ? `
+      <div class="field" style="margin-top:8px;">
+        <label>Vị trí GPS (lưu chỗ đỗ xe / cổng tập trung)</label>
+        <div class="btn-row">
+          <button type="button" class="btn btn-xs" data-action="ed-pin-gps">${icon("i-map-pin", "icon-sm")} Lưu vị trí hiện tại</button>
+          ${maps.google ? `<a class="btn btn-xs" href="${esc(maps.google)}" target="_blank" rel="noopener">Mở Google Maps</a>` : ""}
+          ${maps.amap ? `<a class="btn btn-xs" href="${esc(maps.amap)}" target="_blank" rel="noopener">Mở Amap</a>` : ""}
+          ${d.gps && d.gps.lat ? `<span class="text-xs muted num">Đã ghim: ${d.gps.lat.toFixed(5)}, ${d.gps.lng.toFixed(5)}</span><button type="button" class="btn btn-xs btn-ghost muted" data-action="ed-clear-gps">Bỏ ghim</button>` : ""}
+        </div>
+      </div>
+    ` : "";
+
+    const statusBar = !isPlace ? `
+      <div class="grid-3" style="margin-bottom:10px;">
+        <div class="field">
+          <label>Trạng thái</label>
+          <select class="select select-sm" data-df="status">
+            ${Object.entries(NK.STOP_STATUSES).map(([k, v]) => `<option value="${k}" ${d.status === k ? "selected" : ""}>${esc(v.label)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="field">
+          <label>Giờ dự kiến</label>
+          <input type="text" class="input input-sm num" data-df="time" value="${esc(d.time)}" placeholder="VD: 08:30">
+        </div>
+        <div class="field">
+          <label>Giờ thực tế (tự ghi khi đổi trạng thái)</label>
+          <div class="input-group">
+            <input type="text" class="input input-sm num" data-df="actualStartTime" value="${esc(d.actualStartTime)}" placeholder="Đến">
+            <input type="text" class="input input-sm num" data-df="actualEndTime" value="${esc(d.actualEndTime)}" placeholder="Xong">
+          </div>
+        </div>
+      </div>
+    ` : "";
+
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel modal-lg" data-stop-propagation="1" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <h2 class="modal-title">${editorCtx.isNew ? (isPlace ? "Thêm vào Kho cá nhân" : "Thêm điểm dừng mới") : esc(d.title || "Chi tiết điểm")}</h2>
+            <div class="btn-row" style="gap:4px;">
+              ${!editorCtx.isNew && type !== "transit" ? `<button type="button" class="btn btn-xs" data-action="ed-copy-stop" title="Copy nhanh gửi công ty/đồng nghiệp">${icon("i-copy", "icon-sm")} Copy</button>` : ""}
+              <button type="button" class="icon-btn" data-action="close-modal" aria-label="Đóng">${icon("i-x")}</button>
+            </div>
+          </div>
+
+          <form id="stop-editor-form" class="modal-body" data-action="ed-save-form">
+            ${kbMatch && kbMatch.id !== d.placeId ? `
+              <div class="alert-strip info" style="margin-top:0;margin-bottom:12px;justify-content:space-between;align-items:center;">
+                <div>
+                  <strong>Tìm thấy trong Kho cá nhân:</strong> "${esc(kbMatch.title)}" (cập nhật ${esc(relativeTime(kbMatch.updatedAt))}, ${(kbMatch.photos || []).length} ảnh).
+                </div>
+                <button type="button" class="btn btn-xs btn-primary" data-action="ed-apply-kb" data-place-id="${esc(kbMatch.id)}">Nạp ghi chú cũ</button>
+              </div>
+            ` : ""}
+
+            <div class="field">
+              <label>Loại điểm</label>
+              <div class="chip-group">${typeChips}</div>
+            </div>
+
+            <div class="field">
+              <label for="df-title">Tên điểm / Tiêu đề *</label>
+              <input type="text" id="df-title" class="input fw-600" data-df="title" value="${esc(d.title)}" placeholder="VD: Cố Cung, Khách sạn ABC..." required>
+            </div>
+
+            ${statusBar}
+            ${typeSpecificCore}
+            ${photoSection}
+
+            ${typeSpecificMore || ratingBlock ? `
+              <details class="fold">
+                <summary>Thông tin chi tiết hơn (đánh giá, vị trí, thủ tục, tags...)</summary>
+                <div class="fold-body">
+                  ${typeSpecificMore}
+                  ${ratingBlock}
+                  ${gpsBlock}
+                </div>
+              </details>
+            ` : gpsBlock}
+
+            ${!isPlace && ["sight", "hotel", "meal", "rest"].includes(type) ? `
+              <div class="field" style="margin-top:12px;">
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                  <input type="checkbox" id="df-sync-kb" ${editorCtx.syncToKb ? "checked" : ""} style="width:17px;height:17px;accent-color:var(--primary);">
+                  <span>Tự động lưu / cập nhật ghi chú &amp; ảnh này vào <strong>Kho dữ liệu cá nhân</strong></span>
+                </label>
+              </div>
+            ` : ""}
+          </form>
+
+          <div class="modal-footer">
+            <div>
+              ${!editorCtx.isNew ? `<button type="button" class="btn btn-sm btn-danger" data-action="ed-delete">${icon("i-trash", "icon-sm")} Xóa</button>` : ""}
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-sm" data-action="close-modal">Hủy</button>
+              <button type="submit" form="stop-editor-form" class="btn btn-sm btn-primary">${icon("i-check", "icon-sm")} Lưu thay đổi</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    NK.db.hydratePhotoElements(modalRoot());
+  }
+
+  function getEditorCtx() {
+    return editorCtx;
+  }
+
+  /* ---------- Tour Manager & Create/Import Modal ---------- */
+  function openTourManager() {
+    const state = NK.store.getState();
+    const { esc, icon, fmtDateShort } = NK.h;
+    const tours = state.tours || [];
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel" data-stop-propagation="1" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <h2 class="modal-title">Danh sách Tour (${tours.length})</h2>
+            <button type="button" class="icon-btn" data-action="close-modal" aria-label="Đóng">${icon("i-x")}</button>
+          </div>
+          <div class="modal-body">
+            <div class="btn-row" style="margin-bottom:12px;">
+              <button type="button" class="btn btn-primary btn-sm" data-action="open-tour-create">${icon("i-plus", "icon-sm")} Tạo / Nhập tour mới</button>
+            </div>
+            ${tours.length ? tours.map((t) => {
+              const active = t.id === state.activeTourId;
+              return `
+                <div class="card card-tight" style="border-color:${active ? "var(--primary)" : "var(--border)"};background:${active ? "var(--primary-soft)" : "var(--surface)"};">
+                  <div class="stop-top">
+                    <div style="min-width:0;flex:1;cursor:pointer;" data-action="switch-tour" data-id="${esc(t.id)}">
+                      <div class="fw-700">${esc(t.title)}</div>
+                      <div class="text-xs muted">${fmtDateShort(t.departureDate)} · ${t.days.length} ngày · ${NK.store.getTotalPax(t)} khách</div>
+                    </div>
+                    <div class="btn-row" style="gap:4px;">
+                      ${active ? `<span class="badge badge-primary">Đang mở</span>` : `<button type="button" class="btn btn-xs btn-primary" data-action="switch-tour" data-id="${esc(t.id)}">Mở</button>`}
+                      <span class="badge ${t.finance.settled ? "badge-success" : ""}">${t.finance.settled ? "Đã QT" : "Chưa QT"}</span>
+                    </div>
+                  </div>
+                  <div class="btn-row" style="margin-top:8px;">
+                    <button type="button" class="btn btn-xs" data-action="clone-tour" data-id="${esc(t.id)}">${icon("i-copy", "icon-sm")} Nhân bản</button>
+                    <button type="button" class="btn btn-xs" data-action="export-tour-json" data-id="${esc(t.id)}">${icon("i-download", "icon-sm")} Xuất (.json)</button>
+                    <button type="button" class="btn btn-xs" data-action="open-tour-edit" data-id="${esc(t.id)}">${icon("i-edit", "icon-sm")} Sửa tên</button>
+                    <button type="button" class="btn btn-xs btn-danger" data-action="delete-tour" data-id="${esc(t.id)}">${icon("i-trash", "icon-sm")} Xóa</button>
+                  </div>
+                </div>
+              `;
+            }).join("") : `<p class="text-sm muted">Chưa có tour nào.</p>`}
+          </div>
+          <div class="modal-footer">
+            <span class="text-xs muted">Nhân bản giữ nguyên lịch trình &amp; ghi chú, làm mới checklist và chi tiêu.</span>
+            <button type="button" class="btn btn-sm" data-action="close-modal">Đóng</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openTourCreateModal(defaultTab) {
+    tourCreateTab = defaultTab || "form";
+    parsedJsonPreview = null;
+    renderTourCreateModal();
+  }
+
+  function renderTourCreateModal() {
+    const { esc, icon, todayIso } = NK.h;
+    const t = tourCreateTab;
+    const curOpts = NK.DEFAULT_CURRENCIES.filter((c) => c !== "VND").map((c) => `<option value="${c}">${c}</option>`).join("");
+
+    let body = "";
+    if (t === "form") {
+      body = `
+        <form id="tc-form" data-action="tc-submit-form">
+          <div class="field">
+            <label>Tên tour *</label>
+            <input type="text" name="title" class="input" placeholder="VD: Hà Nội – Bắc Kinh 20/12" required>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label>Tên tuyến (để gom cẩm nang)</label>
+              <input type="text" name="route" class="input" placeholder="VD: Hà Nội – Bắc Kinh">
+            </div>
+            <div class="field">
+              <label>Ngày khởi hành</label>
+              <input type="date" name="departureDate" class="input" value="${todayIso()}">
+            </div>
+          </div>
+          <div class="grid-3">
+            <div class="field">
+              <label>Số ngày</label>
+              <input type="number" name="numDays" class="input num" min="1" max="30" value="5">
+            </div>
+            <div class="field">
+              <label>Ngoại tệ chính</label>
+              <select name="primaryForeign" class="select">${curOpts}</select>
+            </div>
+            <div class="field">
+              <label>Tỷ giá (→ VND)</label>
+              <input type="number" name="rate" class="input num" value="4200">
+            </div>
+          </div>
+          <div class="field">
+            <label>Số lượng nhóm khách (VD: 7)</label>
+            <input type="number" name="numGroups" class="input num" min="0" max="60" value="0" placeholder="Để 0 nếu chưa chia nhóm">
+          </div>
+        </form>
+      `;
+    } else if (t === "paste") {
+      body = `
+        <form id="tc-form" data-action="tc-submit-paste">
+          <div class="grid-2">
+            <div class="field">
+              <label>Tên tour *</label>
+              <input type="text" name="title" class="input" placeholder="VD: Thượng Hải – Hàng Châu – Ô Trấn" required>
+            </div>
+            <div class="field">
+              <label>Ngày khởi hành</label>
+              <input type="date" name="departureDate" class="input" value="${todayIso()}">
+            </div>
+          </div>
+          <div class="field">
+            <label>Dán lịch trình từ Zalo / Word *</label>
+            <textarea name="rawText" class="textarea" style="min-height:190px;" required placeholder="Ngày 1: Hà Nội – Bắc Kinh&#10;08:30 Bay CA884 từ Nội Bài T2&#10;14:00 Ăn trưa tại nhà hàng&#10;16:00 Nhận phòng khách sạn ABC&#10;&#10;Ngày 2: Thiên An Môn – Cố Cung&#10;08:00 Quảng trường Thiên An Môn (cần hộ chiếu gốc)&#10;09:30 Cố Cung"></textarea>
+            <div class="field-hint">Tự động tách các dòng bắt đầu bằng "Ngày 1", "Đêm 1", giờ "08:30", nhận diện điểm tham quan / khách sạn / nhà hàng / chuyến bay và tự nạp ghi chú cũ nếu đã có trong Kho!</div>
+          </div>
+        </form>
+      `;
+    } else {
+      let previewHtml = `<p class="text-sm muted">Chọn bất kỳ file <code>.json</code> nào — app sẽ <strong>tự động nhận diện</strong>:<br>• <strong>Lịch trình tour mới</strong> (VD: từ <code>DU_LIEU/</code> hoặc <code>CONG_CU_HANH_TRINH/JSON/</code>)<br>• <strong>Hồ sơ riêng 1 tour</strong> (<code>Ho-so-tour_...json</code> kèm ảnh, chi tiêu, nhóm)<br>• <strong>File sao lưu toàn bộ</strong> (<code>Sao-luu_Nhat-ky-HDV_...json</code> — cho chọn gộp thêm hoặc thay thế)</p>`;
+      const pv = parsedJsonPreview;
+      if (pv) {
+        const fname = pv.filename ? `<div class="text-xs muted" style="margin-bottom:4px;">Tệp: <code>${esc(pv.filename)}</code></div>` : "";
+        if (pv.kind === "itinerary") {
+          const p = pv.parsed;
+          previewHtml = `
+            <div class="alert-strip success" style="flex-direction:column;gap:4px;">
+              <div>${fname}<span class="badge badge-success" style="margin-bottom:4px;">Lịch trình tour mới</span><br>
+                <strong>${esc(p.title)}</strong><br>
+                Số ngày: <strong>${p.days.length}</strong> · Tổng số điểm: <strong>${p.days.reduce((s, d) => s + d.stops.length, 0)}</strong> · Tỷ giá: <strong>1 ${esc(p.primaryForeign)} = ${NK.h.fmtNum((p.rates && p.rates[p.primaryForeign]) || 0)} ₫</strong>${p.tipConfig && p.tipConfig.ratePerPax ? ` · Tip: <strong>${p.tipConfig.ratePerPax} ${esc(p.tipConfig.currency)}/khách</strong>` : ""}
+              </div>
+              <div class="text-xs">Sẽ tự động gộp <strong>Mẫu Checklist Hệ thống</strong> và nạp ghi chú cũ từ Kho cá nhân.</div>
+            </div>
+          `;
+        } else if (pv.kind === "tour-archive") {
+          const exists = (NK.store.getState().tours || []).some((x) => x.id === pv.payload.tour.id);
+          previewHtml = `
+            <div class="alert-strip info" style="flex-direction:column;gap:6px;">
+              <div>${fname}<span class="badge badge-primary" style="margin-bottom:4px;">Hồ sơ 1 tour đã lưu</span><br>
+                <strong>${esc(pv.title)}</strong><br>
+                <strong>${pv.dayCount} ngày</strong> · <strong>${pv.stopCount} điểm</strong> · <strong>${pv.expenseCount} khoản chi tiêu</strong> · <strong>${pv.photoCount} ảnh</strong>
+              </div>
+              ${exists ? `
+                <div style="display:flex;flex-direction:column;gap:4px;font-size:13px;margin-top:2px;">
+                  <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="radio" name="importMode" value="copy" checked> Thêm thành <strong>bản riêng</strong> (giữ nguyên tour đang có)</label>
+                  <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="radio" name="importMode" value="replace"> <strong>Cập nhật / thay thế</strong> tour trùng trên máy</label>
+                </div>
+              ` : `<div class="text-xs">Sẽ thêm tour này (kèm toàn bộ ảnh, chi tiêu, nhóm, checklist) vào danh sách mà <strong>không</strong> ảnh hưởng các tour khác.</div>`}
+            </div>
+          `;
+        } else if (pv.kind === "backup") {
+          previewHtml = `
+            <div class="alert-strip" style="flex-direction:column;gap:6px;">
+              <div>${fname}<span class="badge badge-warn" style="margin-bottom:4px;">File sao lưu toàn bộ hệ thống</span><br>
+                Chứa <strong>${pv.tourCount} tour</strong> · <strong>${pv.placeCount} điểm kho</strong> · <strong>${pv.photoCount} ảnh</strong>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--text);margin-top:2px;">
+                <label style="display:flex;align-items:flex-start;gap:6px;cursor:pointer;"><input type="radio" name="importMode" value="merge" checked style="margin-top:3px;"> <span><strong>Gộp thêm (Khuyên dùng):</strong> giữ nguyên dữ liệu hiện có trên máy, chỉ thêm các tour / điểm / mẫu chưa có.</span></label>
+                <label style="display:flex;align-items:flex-start;gap:6px;cursor:pointer;"><input type="radio" name="importMode" value="replace" style="margin-top:3px;"> <span><strong>Khôi phục toàn bộ:</strong> thay thế hoàn toàn dữ liệu hiện có trên máy bằng file này.</span></label>
+              </div>
+            </div>
+          `;
+        }
+      }
+      body = `
+        <form id="tc-form" data-action="tc-submit-json">
+          <div class="field">
+            <label>Chọn file JSON (lịch trình, hồ sơ 1 tour, hoặc sao lưu toàn bộ)</label>
+            <input type="file" accept=".json,application/json" class="input" data-action="tc-json-file">
+          </div>
+          ${previewHtml}
+        </form>
+      `;
+    }
+
+    const submitLabel = t !== "json" ? "Tạo tour"
+      : (parsedJsonPreview && parsedJsonPreview.kind === "backup") ? "Thực hiện nhập"
+      : (parsedJsonPreview && parsedJsonPreview.kind === "tour-archive") ? "Nhập hồ sơ tour"
+      : "Tạo tour";
+
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel" data-stop-propagation="1" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <h2 class="modal-title">Tạo / Nhập tour mới</h2>
+            <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
+          </div>
+          <div class="modal-body">
+            <div class="subtabs">
+              <button type="button" class="subtab ${t === "form" ? "active" : ""}" data-action="tc-set-tab" data-tab="form">Tạo bằng Form</button>
+              <button type="button" class="subtab ${t === "paste" ? "active" : ""}" data-action="tc-set-tab" data-tab="paste">Dán Zalo / Word</button>
+              <button type="button" class="subtab ${t === "json" ? "active" : ""}" data-action="tc-set-tab" data-tab="json">Nhập file JSON</button>
+            </div>
+            ${body}
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm" data-action="close-modal">Hủy</button>
+            <button type="submit" form="tc-form" class="btn btn-sm btn-primary" ${t === "json" && !parsedJsonPreview ? "disabled" : ""}>${icon("i-check", "icon-sm")} ${esc(submitLabel)}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function setTourCreateTab(tab) {
+    tourCreateTab = tab;
+    renderTourCreateModal();
+  }
+
+  function setParsedJsonPreview(data) {
+    parsedJsonPreview = data;
+    renderTourCreateModal();
+  }
+
+  function openJsonImportWithPreview(info) {
+    tourCreateTab = "json";
+    parsedJsonPreview = info;
+    renderTourCreateModal();
+  }
+
+  function getParsedJsonPreview() {
+    return parsedJsonPreview;
+  }
+
+  function openTourEditModal(tourId) {
+    const t = NK.store.getState().tours.find((x) => x.id === tourId);
+    if (!t) return;
+    const { esc, icon } = NK.h;
+    modalRoot(true).innerHTML = `
+      <div class="modal-backdrop" data-action="close-secondary-modal">
+        <div class="modal-panel" data-stop-propagation="1" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <h2 class="modal-title">Sửa thông tin tour</h2>
+            <button type="button" class="icon-btn" data-action="close-secondary-modal">${icon("i-x")}</button>
+          </div>
+          <form id="te-form" class="modal-body" data-action="te-submit" data-id="${esc(t.id)}">
+            <div class="field"><label>Tên tour *</label><input type="text" name="title" class="input" value="${esc(t.title)}" required></div>
+            <div class="field"><label>Tên tuyến</label><input type="text" name="route" class="input" value="${esc(t.route || "")}"></div>
+            <div class="grid-2">
+              <div class="field"><label>Ngày khởi hành</label><input type="date" name="departureDate" class="input" value="${esc(t.departureDate || "")}"></div>
+              <div class="field"><label>Thời lượng</label><input type="text" name="durationText" class="input" value="${esc(t.durationText || "")}" placeholder="VD: 6 Ngày 5 Đêm"></div>
+            </div>
+          </form>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm" data-action="close-secondary-modal">Hủy</button>
+            <button type="submit" form="te-form" class="btn btn-sm btn-primary">Lưu</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ---------- Edit Day / Contacts / Flights ---------- */
+  function openEditDayModal(dayIndex) {
+    const tour = NK.store.getActiveTour();
+    const day = tour && tour.days[dayIndex];
+    if (!day) return;
+    const { esc, icon } = NK.h;
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel" data-stop-propagation="1">
+          <div class="modal-header">
+            <h2 class="modal-title">Sửa Ngày ${dayIndex + 1}</h2>
+            <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
+          </div>
+          <form id="day-form" class="modal-body" data-action="save-day-form" data-day="${dayIndex}">
+            <div class="field"><label>Tiêu đề ngày *</label><input type="text" name="title" class="input" value="${esc(day.title)}" required></div>
+            <div class="field"><label>Mô tả ngắn</label><input type="text" name="subtitle" class="input" value="${esc(day.subtitle || "")}"></div>
+            <div class="field"><label>Lưu ý quan trọng của ngày</label><textarea name="dayAlert" class="textarea">${esc(day.dayAlert || "")}</textarea></div>
+          </form>
+          <div class="modal-footer">
+            ${tour.days.length > 1 ? `<button type="button" class="btn btn-sm btn-danger" data-action="delete-day" data-day="${dayIndex}">Xóa ngày</button>` : "<span></span>"}
+            <div class="btn-row">
+              <button type="button" class="btn btn-sm" data-action="close-modal">Hủy</button>
+              <button type="submit" form="day-form" class="btn btn-sm btn-primary">Lưu</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openEditContactsModal() {
+    const tour = NK.store.getActiveTour();
+    if (!tour) return;
+    const c = tour.contacts || {};
+    const { esc, icon } = NK.h;
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel" data-stop-propagation="1">
+          <div class="modal-header">
+            <h2 class="modal-title">Đầu mối gọi nhanh của Tour</h2>
+            <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
+          </div>
+          <form id="contacts-form" class="modal-body" data-action="save-contacts-form">
+            <div class="grid-2">
+              <div class="field"><label>Tên tài xế</label><input type="text" name="driverName" class="input input-sm" value="${esc(c.driverName || "")}"></div>
+              <div class="field"><label>SĐT tài xế</label><input type="tel" name="driverPhone" class="input input-sm" value="${esc(c.driverPhone || "")}"></div>
+            </div>
+            <div class="grid-3">
+              <div class="field"><label>Biển số xe</label><input type="text" name="busPlate" class="input input-sm" value="${esc(c.busPlate || "")}"></div>
+              <div class="field"><label>Giờ xe lăn bánh</label><input type="text" name="busStartTime" class="input input-sm" value="${esc(c.busStartTime || "")}" placeholder="07:30"></div>
+              <div class="field"><label>Giới hạn giờ/ngày</label><input type="number" name="driverHourLimit" class="input input-sm" value="${esc(c.driverHourLimit || "10")}"></div>
+            </div>
+            <div class="divider"></div>
+            <div class="grid-2">
+              <div class="field"><label>Điều hành công ty</label><input type="text" name="operatorName" class="input input-sm" value="${esc(c.operatorName || "")}"></div>
+              <div class="field"><label>SĐT điều hành</label><input type="tel" name="operatorPhone" class="input input-sm" value="${esc(c.operatorPhone || "")}"></div>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label>Local Guide</label><input type="text" name="localGuideName" class="input input-sm" value="${esc(c.localGuideName || "")}"></div>
+              <div class="field"><label>SĐT Local Guide</label><input type="tel" name="localGuidePhone" class="input input-sm" value="${esc(c.localGuidePhone || "")}"></div>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label>Khách sạn đang ở</label><input type="text" name="hotelName" class="input input-sm" value="${esc(c.hotelName || "")}"></div>
+              <div class="field"><label>SĐT lễ tân</label><input type="tel" name="hotelPhone" class="input input-sm" value="${esc(c.hotelPhone || "")}"></div>
+            </div>
+          </form>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm" data-action="close-modal">Hủy</button>
+            <button type="submit" form="contacts-form" class="btn btn-sm btn-primary">Lưu đầu mối</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openEditFlightsModal() {
+    const tour = NK.store.getActiveTour();
+    if (!tour) return;
+    const o = tour.flightOut || {};
+    const b = tour.flightBack || {};
+    const { esc, icon } = NK.h;
+    const block = (p, label, f) => `
+      <div class="fw-700 text-sm" style="margin-bottom:6px;">${label}</div>
+      <div class="grid-3">
+        <div class="field"><label>Số hiệu bay</label><input type="text" name="${p}_flightNo" class="input input-sm" value="${esc(f.flightNo || "")}"></div>
+        <div class="field"><label>Nhà ga (T1/T2)</label><input type="text" name="${p}_terminal" class="input input-sm" value="${esc(f.terminal || "")}"></div>
+        <div class="field"><label>Giờ bay / hạ cánh</label><input type="text" name="${p}_time" class="input input-sm" value="${esc(f.time || "")}"></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>Quầy check-in / Cổng đón xe</label><input type="text" name="${p}_gatePickup" class="input input-sm" value="${esc(f.gatePickup || "")}"></div>
+        <div class="field"><label>Hành lý (ký gửi/xách tay)</label><input type="text" name="${p}_baggage" class="input input-sm" value="${esc(f.baggage || "")}"></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>Hoàn thuế (Tax Refund)</label><input type="text" name="${p}_taxRefund" class="input input-sm" value="${esc(f.taxRefund || "")}"></div>
+        <div class="field"><label>Lưu ý khác</label><input type="text" name="${p}_note" class="input input-sm" value="${esc(f.note || "")}"></div>
+      </div>
+    `;
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel modal-lg" data-stop-propagation="1">
+          <div class="modal-header">
+            <h2 class="modal-title">Sân bay / Chuyến bay &amp; Cửa khẩu</h2>
+            <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
+          </div>
+          <form id="flights-form" class="modal-body" data-action="save-flights-form">
+            ${block("out", "Chiều đi / Nhập cảnh", o)}
+            <div class="divider"></div>
+            ${block("back", "Chiều về / Xuất cảnh", b)}
+          </form>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm" data-action="close-modal">Hủy</button>
+            <button type="submit" form="flights-form" class="btn btn-sm btn-primary">Lưu thông tin</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ---------- Diff, Zalo, Timer, Quick Note, Global Search ---------- */
+  function openDiffModal() {
+    const tour = NK.store.getActiveTour();
+    if (!tour) return;
+    const diffs = NK.store.computeItineraryDiff(tour);
+    const logs = tour.changeLog || [];
+    const { esc, icon, fmtDateTime } = NK.h;
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel" data-stop-propagation="1">
+          <div class="modal-header">
+            <h2 class="modal-title">So sánh Lịch trình Gốc / Thực tế</h2>
+            <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
+          </div>
+          <div class="modal-body">
+            <div class="fw-700 text-sm" style="margin-bottom:6px;">Các điểm sai khác so với bản gốc (${diffs.length})</div>
+            ${diffs.length ? diffs.map((d) => `
+              <div class="check-row" style="padding:6px 0;">
+                <span class="badge ${d.kind === "removed" || d.kind === "cancelled" ? "badge-danger" : d.kind === "added" ? "badge-success" : "badge-warn"}">${esc(d.label)}</span>
+                <span class="text-sm">${esc(d.text)}</span>
+              </div>
+            `).join("") : `<p class="text-sm muted">Lịch trình hiện tại giống hệt bản gốc.</p>`}
+
+            <div class="divider"></div>
+            <div class="fw-700 text-sm" style="margin-bottom:6px;">Lịch sử đảo lịch (${logs.length})</div>
+            ${logs.length ? logs.map((l) => `
+              <div class="text-sm" style="padding:5px 0;border-bottom:1px solid var(--border);">
+                <span class="text-xs muted num">${fmtDateTime(l.at)}</span> — ${esc(l.text)}
+                ${l.reason ? `<div class="text-xs muted">Lý do: ${esc(l.reason)}</div>` : ""}
+              </div>
+            `).join("") : `<p class="text-sm muted">Chưa có thao tác đảo lịch nào.</p>`}
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-xs" data-action="reset-orig-snapshot">Đặt lịch hiện tại làm bản gốc</button>
+            <button type="button" class="btn btn-sm btn-primary" data-action="close-modal">Đóng</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openZaloBriefModal(dayIndex) {
+    const tour = NK.store.getActiveTour();
+    if (!tour) return;
+    const idx = Math.max(0, Math.min(dayIndex, tour.days.length - 1));
+    const msg = NK.store.generateZaloBrief(tour, idx);
+    const { esc, icon } = NK.h;
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel" data-stop-propagation="1">
+          <div class="modal-header">
+            <h2 class="modal-title">Soạn tin nhắn dặn khách (Zalo)</h2>
+            <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
+          </div>
+          <div class="modal-body">
+            <div class="field">
+              <label>Chọn ngày muốn gửi</label>
+              <select class="select select-sm" data-action="zalo-change-day">
+                ${tour.days.map((d, i) => `<option value="${i}" ${i === idx ? "selected" : ""}>${esc(d.title)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="field">
+              <label>Nội dung (có thể chỉnh sửa trước khi copy)</label>
+              <textarea id="zalo-text" class="textarea" style="min-height:260px;">${esc(msg)}</textarea>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm" data-action="close-modal">Đóng</button>
+            <button type="button" class="btn btn-sm btn-primary" data-action="copy-zalo-text">${icon("i-copy", "icon-sm")} Copy dán vào Zalo</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openQuickNoteModal() {
+    const tour = NK.store.getActiveTour();
+    if (!tour) {
+      NK.h.toast("Hãy tạo hoặc chọn 1 tour trước.");
+      return;
+    }
+    const notes = tour.quickNotes || [];
+    const { esc, icon } = NK.h;
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel" data-stop-propagation="1">
+          <div class="modal-header">
+            <h2 class="modal-title">Ghi chú nóng / Dặn khách tối nay</h2>
+            <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
+          </div>
+          <div class="modal-body">
+            <form id="qn-form" data-action="save-quick-note-form">
+              <div class="field">
+                <textarea name="text" class="textarea" style="min-height:72px;" placeholder="VD: Phòng 402 mất chìa khóa / Mai dặn khách mang ô..." required autofocus></textarea>
+              </div>
+              <div class="btn-row" style="justify-content:space-between;">
+                <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13.5px;font-weight:600;">
+                  <input type="checkbox" name="forTonight" checked style="width:17px;height:17px;accent-color:var(--primary);">
+                  Gắn nhãn "Dặn khách tối nay" (tự chèn vào tin Zalo)
+                </label>
+                <button type="submit" class="btn btn-sm btn-primary">${icon("i-plus", "icon-sm")} Lưu</button>
+              </div>
+            </form>
+            ${notes.length ? `
+              <div class="divider"></div>
+              <div class="fw-700 text-xs muted" style="text-transform:uppercase;margin-bottom:4px;">Danh sách ghi chú (${notes.length})</div>
+              ${notes.map((n) => `
+                <div class="check-row" style="padding:6px 0;">
+                  <input type="checkbox" class="check-box" ${n.done ? "checked" : ""} data-action="toggle-quick-note" data-id="${esc(n.id)}" data-refresh-modal="qn">
+                  <div class="check-text text-sm ${n.done ? "done" : ""}">
+                    ${n.forTonight ? `<span class="badge badge-warn" style="margin-right:4px;">Tối nay</span>` : ""}
+                    ${esc(n.text)}
+                  </div>
+                  <button type="button" class="btn btn-xs btn-ghost muted" data-action="delete-quick-note" data-id="${esc(n.id)}" data-refresh-modal="qn">×</button>
+                </div>
+              `).join("")}
+            ` : ""}
+          </div>
+          <div class="modal-footer">
+            <span></span>
+            <button type="button" class="btn btn-sm" data-action="close-modal">Đóng</button>
+          </div>
+        </div>
+      </div>
+    `;
+    const ta = modalRoot().querySelector("textarea");
+    if (ta) setTimeout(() => ta.focus(), 40);
+  }
+
+  function openTimerModal() {
+    const { icon, esc } = NK.h;
+    const t = NK.ui.timer;
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel" data-stop-propagation="1">
+          <div class="modal-header">
+            <h2 class="modal-title">Hẹn giờ tập trung đoàn</h2>
+            <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
+          </div>
+          <form id="timer-form" class="modal-body" data-action="timer-custom-form">
+            <div class="grid-2">
+              <div class="field"><label>Số phút</label><input type="number" name="minutes" class="input num" min="1" max="360" value="45" required></div>
+              <div class="field"><label>Ghi chú điểm hẹn</label><input type="text" name="label" class="input" value="${esc(t.label || "Tập trung đoàn")}" placeholder="VD: Cổng Thần Vũ"></div>
+            </div>
+          </form>
+          <div class="modal-footer">
+            ${t.remainingSec > 0 ? `<button type="button" class="btn btn-sm btn-danger" data-action="timer-stop">Tắt đồng hồ</button>` : "<span></span>"}
+            <div class="btn-row">
+              <button type="button" class="btn btn-sm" data-action="close-modal">Hủy</button>
+              <button type="submit" form="timer-form" class="btn btn-sm btn-primary">Bắt đầu đếm ngược</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openGlobalSearchModal() {
+    const { icon } = NK.h;
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel modal-lg" data-stop-propagation="1" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <div class="input-group" style="flex:1;">
+              <input type="search" id="global-search-input" class="input" placeholder="Tìm khách sạn, điểm tham quan, SĐT, ghi chú, chi tiêu..." autocomplete="off" autofocus>
+            </div>
+            <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
+          </div>
+          <div class="modal-body" id="global-search-results">
+            <p class="text-sm muted" style="text-align:center;margin:24px 0;">Gõ từ khóa (VD: <em>hộ chiếu, cọc phòng, vịt quay, bậc thang, ăn chay</em>) để tìm trên toàn bộ ứng dụng.</p>
+          </div>
+        </div>
+      </div>
+    `;
+    const inp = document.getElementById("global-search-input");
+    if (inp) {
+      setTimeout(() => inp.focus(), 40);
+      inp.addEventListener("input", () => renderGlobalSearchResults(inp.value));
+    }
+  }
+
+  function renderGlobalSearchResults(raw) {
+    const box = document.getElementById("global-search-results");
+    if (!box) return;
+    const q = String(raw || "").trim().toLowerCase();
+    const { esc, fmtMoney } = NK.h;
+    if (!q) {
+      box.innerHTML = `<p class="text-sm muted" style="text-align:center;margin:24px 0;">Gõ từ khóa để tìm kiếm.</p>`;
+      return;
+    }
+    const state = NK.store.getState();
+    const hits = [];
+
+    for (const p of (state.places || [])) {
+      const blob = [p.title, p.localName, p.city, p.address, p.summary, p.notes, p.wcNote, p.hotelGuestNotes, p.pros, p.cons, (p.tags || []).join(" ")].join(" ").toLowerCase();
+      if (blob.includes(q)) {
+        hits.push({ group: "Kho cá nhân", title: p.title, sub: [p.city, p.summary || p.pros || p.notes].filter(Boolean).join(" · "), action: `data-action="gs-open-place" data-id="${esc(p.id)}"` });
+      }
+    }
+
+    for (const t of (state.tours || [])) {
+      t.days.forEach((d, di) => {
+        d.stops.forEach((s) => {
+          const blob = [s.title, s.localName, s.summary, s.notes, s.rules, s.wcNote, s.hotelGuestNotes, (s.docs || []).join(" ")].join(" ").toLowerCase();
+          if (blob.includes(q)) {
+            hits.push({ group: `Lịch trình · ${t.title}`, title: s.title, sub: `${d.title}${s.notes ? " · " + s.notes : ""}`, action: `data-action="gs-open-stop" data-tour="${esc(t.id)}" data-day="${di}" data-stop="${esc(s.id)}"` });
+          }
+        });
+      });
+      (t.groups || []).forEach((g) => {
+        const blob = [g.name, g.rooms, g.note, g.phone].join(" ").toLowerCase();
+        if (blob.includes(q)) {
+          hits.push({ group: `Nhóm · ${t.title}`, title: `${g.name} (${g.pax} kh)`, sub: [g.rooms, g.note].filter(Boolean).join(" · "), action: `data-action="gs-go-tab" data-tour="${esc(t.id)}" data-tab="ops" data-sub="groups"` });
+        }
+      });
+      (t.finance.expenses || []).forEach((e) => {
+        if (String(e.note || "").toLowerCase().includes(q)) {
+          hits.push({ group: `Chi tiêu · ${t.title}`, title: e.note, sub: fmtMoney(e.amount, e.currency), action: `data-action="gs-go-tab" data-tour="${esc(t.id)}" data-tab="finance"` });
+        }
+      });
+      (t.incidents || []).forEach((inc) => {
+        if (`${inc.what} ${inc.action} ${inc.lesson}`.toLowerCase().includes(q)) {
+          hits.push({ group: `Sự cố · ${t.title}`, title: inc.what, sub: inc.action || inc.lesson || "", action: `data-action="gs-go-tab" data-tour="${esc(t.id)}" data-tab="vault" data-sub="summary"` });
+        }
+      });
+    }
+
+    for (const c of (state.trustedContacts || [])) {
+      if (`${c.name} ${c.role} ${c.city} ${c.phone} ${c.note}`.toLowerCase().includes(q)) {
+        hits.push({ group: "Danh bạ tin cậy", title: c.name, sub: [c.role, c.city, c.phone].filter(Boolean).join(" · "), action: `data-action="gs-go-tab" data-tab="vault" data-sub="contacts"` });
+      }
+    }
+
+    if (!hits.length) {
+      box.innerHTML = `<p class="text-sm muted" style="text-align:center;margin:24px 0;">Không tìm thấy kết quả nào cho "<strong>${esc(raw)}</strong>".</p>`;
+      return;
+    }
+
+    box.innerHTML = hits.slice(0, 40).map((h) => `
+      <div class="contact-row" style="cursor:pointer;" ${h.action}>
+        <div style="min-width:0;">
+          <div class="text-xs muted">${esc(h.group)}</div>
+          <div class="fw-600 text-sm">${esc(h.title)}</div>
+          ${h.sub ? `<div class="text-xs muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(h.sub)}</div>` : ""}
+        </div>
+        <span class="text-xs muted">Mở →</span>
+      </div>
+    `).join("");
+  }
+
+  /* ---------- Add Option / Incident / Trusted Contact ---------- */
+  function openAddOptionModal() {
+    const tour = NK.store.getActiveTour();
+    const cur = (tour && tour.finance.primaryForeign) || "RMB";
+    const { icon } = NK.h;
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel" data-stop-propagation="1">
+          <div class="modal-header">
+            <h2 class="modal-title">Thêm Option Tour / Vé mua thêm</h2>
+            <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
+          </div>
+          <form id="opt-form" class="modal-body" data-action="save-option-form">
+            <div class="field"><label>Tên dịch vụ *</label><input type="text" name="name" class="input" placeholder="VD: Show diễn buổi tối / Du thuyền" required></div>
+            <div class="grid-3">
+              <div class="field"><label>Giá thu khách</label><input type="number" step="any" name="sellPrice" class="input num" value="0"></div>
+              <div class="field"><label>Giá gốc</label><input type="number" step="any" name="costPrice" class="input num" value="0"></div>
+              <div class="field"><label>Tiền tệ</label><select name="currency" class="select">${NK.DEFAULT_CURRENCIES.map((c) => `<option value="${c}" ${c === cur ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+            </div>
+          </form>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm" data-action="close-modal">Hủy</button>
+            <button type="submit" form="opt-form" class="btn btn-sm btn-primary">Tạo Option</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openAddIncidentModal() {
+    const tour = NK.store.getActiveTour();
+    if (!tour) return;
+    const { icon } = NK.h;
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel" data-stop-propagation="1">
+          <div class="modal-header">
+            <h2 class="modal-title">Ghi nhận Sự cố &amp; Cách xử lý</h2>
+            <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
+          </div>
+          <form id="inc-form" class="modal-body" data-action="save-incident-form">
+            <div class="field">
+              <label>Xảy ra vào ngày</label>
+              <select name="dayIndex" class="select select-sm">
+                ${tour.days.map((d, i) => `<option value="${i}" ${i === tour.activeDayIndex ? "selected" : ""}>Ngày ${i + 1}: ${NK.h.esc(d.title)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="field"><label>Chuyện gì đã xảy ra? *</label><textarea name="what" class="textarea" required placeholder="VD: Khách làm rơi hộ chiếu / Xe hỏng giữa đường..."></textarea></div>
+            <div class="field"><label>Đã xử lý như thế nào?</label><textarea name="action" class="textarea" placeholder="Các bước xử lý, thời gian/chi phí phát sinh..."></textarea></div>
+            <div class="field"><label>Bài học rút ra cho lần sau</label><textarea name="lesson" class="textarea" style="min-height:60px;"></textarea></div>
+          </form>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm" data-action="close-modal">Hủy</button>
+            <button type="submit" form="inc-form" class="btn btn-sm btn-primary">Lưu sự cố</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openAddContactModal() {
+    const { icon } = NK.h;
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel" data-stop-propagation="1">
+          <div class="modal-header">
+            <h2 class="modal-title">Thêm đầu mối địa phương tin cậy</h2>
+            <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
+          </div>
+          <form id="tc2-form" class="modal-body" data-action="save-contact-form">
+            <div class="grid-2">
+              <div class="field"><label>Họ tên *</label><input type="text" name="name" class="input" required></div>
+              <div class="field"><label>Vai trò</label><input type="text" name="role" class="input" placeholder="Tài xế / Local Guide / Nhà hàng / Phòng khám"></div>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label>Thành phố / Khu vực</label><input type="text" name="city" class="input" placeholder="VD: Bắc Kinh"></div>
+              <div class="field"><label>Số điện thoại</label><input type="tel" name="phone" class="input"></div>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label>Đánh giá (1–5 sao)</label><select name="rating" class="select"><option value="5">5 sao</option><option value="4">4 sao</option><option value="3">3 sao</option><option value="0">Không đánh giá</option></select></div>
+              <div class="field"><label>Ghi chú ngắn</label><input type="text" name="note" class="input" placeholder="Chạy êm, đúng giờ, nhiệt tình..."></div>
+            </div>
+          </form>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm" data-action="close-modal">Hủy</button>
+            <button type="submit" form="tc2-form" class="btn btn-sm btn-primary">Lưu danh bạ</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openMoveDayReasonModal(fromDay, stopIndex, toDay) {
+    const tour = NK.store.getActiveTour();
+    const stop = tour && tour.days[fromDay] && tour.days[fromDay].stops[stopIndex];
+    if (!stop) return;
+    const { esc, icon } = NK.h;
+    modalRoot(true).innerHTML = `
+      <div class="modal-backdrop" data-action="cancel-move-day">
+        <div class="modal-panel" data-stop-propagation="1">
+          <div class="modal-header">
+            <h2 class="modal-title">Chuyển điểm sang Ngày ${toDay + 1}</h2>
+            <button type="button" class="icon-btn" data-action="cancel-move-day">${icon("i-x")}</button>
+          </div>
+          <form id="mv-reason-form" class="modal-body" data-action="confirm-move-day" data-from="${fromDay}" data-index="${stopIndex}" data-to="${toDay}">
+            <p class="text-sm" style="margin-top:0;">Chuyển <strong>${esc(stop.title)}</strong> từ <em>Ngày ${fromDay + 1}</em> sang <em>Ngày ${toDay + 1}</em>.</p>
+            <div class="field">
+              <label>Lý do đổi lịch (tùy chọn — lưu vào nhật ký Gốc / Thực tế)</label>
+              <input type="text" name="reason" id="mv-reason-input" class="input" placeholder="VD: Trời mưa, kẹt xe, hết vé...">
+              <div class="chip-group" style="margin-top:6px;">
+                ${["Trời mưa / Thời tiết", "Kẹt xe", "Hết vé / Đóng cửa", "Tối ưu đường đi"].map((r) => `
+                  <button type="button" class="chip" data-action="fill-mv-reason" data-val="${esc(r)}">${esc(r)}</button>
+                `).join("")}
+              </div>
+            </div>
+          </form>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm" data-action="cancel-move-day">Hủy</button>
+            <button type="submit" form="mv-reason-form" class="btn btn-sm btn-primary">Xác nhận chuyển</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  NK.modals = {
+    closeModal,
+    closeAllModals,
+    closeLightbox,
+    openLightbox,
+    openAddressCard,
+    openStopEditor,
+    renderStopEditor,
+    syncDraftFromForm,
+    getEditorCtx,
+    openTourManager,
+    openTourCreateModal,
+    setTourCreateTab,
+    setParsedJsonPreview,
+    openJsonImportWithPreview,
+    getParsedJsonPreview,
+    openTourEditModal,
+    openEditDayModal,
+    openEditContactsModal,
+    openEditFlightsModal,
+    openDiffModal,
+    openZaloBriefModal,
+    openQuickNoteModal,
+    openTimerModal,
+    openGlobalSearchModal,
+    openAddOptionModal,
+    openAddIncidentModal,
+    openAddContactModal,
+    openMoveDayReasonModal
+  };
+})(window);

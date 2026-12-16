@@ -1,0 +1,1133 @@
+/* ==========================================================================
+   state.js — Central app state, KB sync, finance math, exports & generators
+   ========================================================================== */
+(function (global) {
+  "use strict";
+
+  const NK = (global.NK = global.NK || {});
+
+  const ui = {
+    tab: "today", // today | itinerary | ops | finance | vault
+    opsSub: "checklist", // checklist | groups | tips
+    vaultSub: "places", // places | summary | photos | contacts | stats
+    reorderMode: false,
+    itineraryPanel: "", // "" | "contacts" | "flights" | "docs"
+    expenseCat: "tour", // tour | personal | income
+    expenseFilter: "all", // all | tour | personal | income
+    expenseDayFilter: "all", // all | active
+    financeDetailsOpen: false,
+    pendingExpensePhotoId: null,
+    kbTypeFilter: "all",
+    kbCityFilter: "all",
+    kbPrefFilter: "all", // all | good | avoid | planb
+    kbViewMode: "list", // list | routes
+    kbQuery: "",
+    photoFilter: "all", // all | hotel | sight | meal | receipt | doc
+    photoScope: "tour", // tour | all
+    contactCityFilter: "all",
+    headcountByGroup: false,
+    specialGuestsOnly: false,
+    timer: {
+      remainingSec: 0,
+      running: false,
+      label: "Tập trung đoàn",
+      endAt: 0
+    }
+  };
+
+  let state = null;
+  let listeners = [];
+  let persistTimer = null;
+
+  function getState() {
+    return state;
+  }
+
+  function setState(newState, skipPersist) {
+    state = newState;
+    if (!skipPersist) scheduleSave();
+    notify();
+  }
+
+  function mutate(fn, skipRender) {
+    if (!state) return;
+    fn(state);
+    if (state.isSample) state.isSample = false;
+    const t = getActiveTour();
+    if (t) t.updatedAt = new Date().toISOString();
+    scheduleSave();
+    if (!skipRender) notify();
+  }
+
+  function recordDeleted(kind, id) {
+    if (!state || !id) return;
+    state.deletedIds = state.deletedIds || { tours: [], places: [], contacts: [] };
+    state.deletedIds[kind] = Array.isArray(state.deletedIds[kind]) ? state.deletedIds[kind] : [];
+    if (!state.deletedIds[kind].includes(id)) {
+      state.deletedIds[kind].push(id);
+      if (state.deletedIds[kind].length > 300) state.deletedIds[kind].shift();
+    }
+  }
+
+  function scheduleSave() {
+    clearTimeout(persistTimer);
+    persistTimer = setTimeout(() => {
+      if (state) NK.db.saveState(state);
+      if (NK.sync && NK.sync.scheduleAutoSync) NK.sync.scheduleAutoSync();
+    }, 180);
+  }
+
+  async function saveNow() {
+    clearTimeout(persistTimer);
+    if (state) await NK.db.saveState(state);
+  }
+
+  function subscribe(fn) {
+    listeners.push(fn);
+  }
+
+  function notify() {
+    for (const fn of listeners) {
+      try { fn(); } catch (e) { console.error(e); }
+    }
+  }
+
+  function getActiveTour() {
+    if (!state || !state.tours || !state.tours.length) return null;
+    let t = state.tours.find((x) => x.id === state.activeTourId);
+    if (!t) {
+      t = state.tours[0];
+      state.activeTourId = t.id;
+    }
+    if (t.activeDayIndex === undefined || t.activeDayIndex < 0 || t.activeDayIndex >= t.days.length) {
+      t.activeDayIndex = 0;
+    }
+    return t;
+  }
+
+  function getActiveDay(tour) {
+    const t = tour || getActiveTour();
+    if (!t || !t.days.length) return null;
+    return t.days[t.activeDayIndex] || t.days[0];
+  }
+
+  function getTotalPax(tour) {
+    const t = tour || getActiveTour();
+    if (!t) return 0;
+    if (t.groups && t.groups.length) {
+      return t.groups.reduce((sum, g) => sum + (Number(g.pax) || 0), 0);
+    }
+    return Number(t.headcountManual) || 0;
+  }
+
+  function getBoardedPax(tour) {
+    const t = tour || getActiveTour();
+    if (!t) return 0;
+    if (t.groups && t.groups.length && ui.headcountByGroup) {
+      return t.groups.filter((g) => g.boarded).reduce((sum, g) => sum + (Number(g.pax) || 0), 0);
+    }
+    return Number(t.headcountManual) || 0;
+  }
+
+  /* ---------- Knowledge Base Matching & Sync ---------- */
+  const KB_TYPES = new Set(["sight", "hotel", "meal", "rest"]);
+  const KB_FIELDS = [
+    "type", "title", "localName", "city", "address", "localAddress", "phone",
+    "summary", "docs", "wcTags", "wcNote", "notes", "rules", "ticketing",
+    "hours", "bestTime", "durationAvg", "walkLevel", "elderKids",
+    "groupPhotoSpot", "waitCafe", "shoppingTips", "ticketPrices",
+    "seasonNote", "planB", "isPlanB",
+    "distanceCenter", "hotelGuestNotes", "pros", "cons", "nearbyEvening",
+    "tasteSpeed", "parkingStaff",
+    "rating", "preference", "tags", "gps"
+  ];
+
+  function findMatchingPlace(stop) {
+    if (!state || !stop || !KB_TYPES.has(stop.type)) return null;
+    if (stop.placeId) {
+      const exact = state.places.find((p) => p.id === stop.placeId);
+      if (exact) return exact;
+    }
+    const kTitle = NK.h.normalizeKey(stop.title);
+    const kLocal = NK.h.normalizeKey(stop.localName);
+    if (!kTitle && !kLocal) return null;
+    return state.places.find((p) => {
+      if (p.type !== stop.type) return false;
+      const pTitle = NK.h.normalizeKey(p.title);
+      const pLocal = NK.h.normalizeKey(p.localName);
+      if (kLocal && pLocal && (kLocal === pLocal || kLocal.includes(pLocal) || pLocal.includes(kLocal))) return true;
+      if (kTitle && pTitle && (kTitle === pTitle || (kTitle.length >= 5 && pTitle.includes(kTitle)) || (pTitle.length >= 5 && kTitle.includes(pTitle)))) return true;
+      return false;
+    }) || null;
+  }
+
+  function applyPlaceToStop(stop, place, overwriteExisting) {
+    if (!stop || !place) return;
+    stop.placeId = place.id;
+    for (const f of KB_FIELDS) {
+      if (f === "type" || f === "title") continue;
+      const pv = place[f];
+      const sv = stop[f];
+      const hasSv = Array.isArray(sv) ? sv.length > 0 : (sv !== null && sv !== undefined && sv !== "" && sv !== 0 && sv !== false);
+      const hasPv = Array.isArray(pv) ? pv.length > 0 : (pv !== null && pv !== undefined && pv !== "" && pv !== 0 && pv !== false);
+      if (hasPv && (overwriteExisting || !hasSv)) {
+        stop[f] = NK.h.cloneDeep(pv);
+      }
+    }
+    // Merge unique photos
+    const existingIds = new Set((stop.photos || []).map((x) => x.id));
+    for (const ph of (place.photos || [])) {
+      if (!existingIds.has(ph.id)) {
+        stop.photos = stop.photos || [];
+        stop.photos.push(NK.h.cloneDeep(ph));
+      }
+    }
+  }
+
+  function syncStopToPlace(stop, routeName) {
+    if (!state || !stop || !KB_TYPES.has(stop.type)) return;
+    if (!stop.title || !stop.title.trim()) return;
+    // Skip generic unnamed meals like "Ăn trưa tại nhà hàng" unless the user added real notes/photos/rating
+    const genericMeal = stop.type === "meal"
+      && !stop.localName && !stop.address && !stop.notes && !stop.tasteSpeed
+      && !stop.wcNote && !stop.rating && !(stop.photos && stop.photos.length)
+      && /^(ăn |bữa )/i.test(stop.title.trim()) && stop.title.trim().length < 32;
+    if (genericMeal) return;
+
+    let place = findMatchingPlace(stop);
+    if (!place) {
+      place = {
+        id: NK.h.uid("pl"),
+        routes: [],
+        photos: []
+      };
+      state.places.unshift(place);
+    }
+    stop.placeId = place.id;
+    for (const f of KB_FIELDS) {
+      if (stop[f] !== undefined) {
+        place[f] = NK.h.cloneDeep(stop[f]);
+      }
+    }
+    // Keep clean title (strip prefixes like "Nghỉ đêm tại " when saving a new hotel)
+    place.title = String(stop.title)
+      .replace(/^(Nghỉ đêm tại|Nhận phòng|Tham quan bên ngoài)\s+/i, "")
+      .trim() || stop.title;
+
+    // Merge photos without losing older KB photos
+    const seen = new Set((place.photos || []).map((x) => x.id));
+    for (const ph of (stop.photos || [])) {
+      if (!seen.has(ph.id)) {
+        place.photos.push(NK.h.cloneDeep(ph));
+        seen.add(ph.id);
+      } else {
+        const target = place.photos.find((x) => x.id === ph.id);
+        if (target && ph.caption) target.caption = ph.caption;
+      }
+    }
+    if (routeName && !place.routes.includes(routeName)) {
+      place.routes.push(routeName);
+    }
+    place.updatedAt = new Date().toISOString();
+  }
+
+  function enrichTourFromPlaces(tour) {
+    if (!tour || !state) return 0;
+    let matched = 0;
+    for (const d of tour.days) {
+      for (const s of d.stops) {
+        const p = findMatchingPlace(s);
+        if (p) {
+          applyPlaceToStop(s, p, false);
+          matched++;
+        }
+      }
+    }
+    return matched;
+  }
+
+  /* ---------- Hotel Photo Reminder Check ---------- */
+  function getMissingHotelPhotos(stop) {
+    if (!stop || stop.type !== "hotel") return [];
+    const photos = stop.photos || [];
+    return NK.HOTEL_PHOTO_CHECKS.filter((label) => {
+      const k = NK.h.normalizeKey(label);
+      return !photos.some((ph) => {
+        const cap = NK.h.normalizeKey((ph.caption || "") + " " + (ph.tag || ""));
+        if (k.includes("mat tien")) return cap.includes("mat tien") || cap.includes("cua");
+        if (k.includes("bien ten")) return cap.includes("bien ten") || cap.includes("ten");
+        if (k.includes("sanh")) return cap.includes("sanh") || cap.includes("luu y");
+        return false;
+      });
+    });
+  }
+
+  /* ---------- End-of-Day Soft Reminders ---------- */
+  function getDayReminders(tour, dayIndex) {
+    const t = tour || getActiveTour();
+    if (!t) return [];
+    const idx = dayIndex !== undefined ? dayIndex : t.activeDayIndex;
+    const day = t.days[idx];
+    if (!day) return [];
+    const list = [];
+
+    for (const s of day.stops) {
+      if (s.type === "hotel" && s.status !== "moved") {
+        const missing = getMissingHotelPhotos(s);
+        if (missing.length > 0) {
+          list.push(`Khách sạn "${s.title}" còn thiếu ảnh: ${missing.join(", ")}.`);
+        }
+      }
+    }
+
+    const dayExpenses = (t.finance.expenses || []).filter((e) => e.dayIndex === idx);
+    if (dayExpenses.length === 0) {
+      list.push(`Chưa có khoản chi tiêu nào được ghi cho ngày này.`);
+    }
+
+    const pendingTonight = (t.quickNotes || []).filter((n) => n.forTonight && !n.done).length;
+    if (pendingTonight > 0) {
+      list.push(`Có ${pendingTonight} ghi chú "Dặn khách tối nay" chưa xử lý.`);
+    }
+
+    return list;
+  }
+
+  function getTomorrowDocAlert(tour, dayIndex) {
+    const t = tour || getActiveTour();
+    if (!t) return null;
+    const nextIdx = (dayIndex !== undefined ? dayIndex : t.activeDayIndex) + 1;
+    const nextDay = t.days[nextIdx];
+    if (!nextDay) return null;
+    const needDocs = [];
+    for (const s of nextDay.stops) {
+      if (s.status === "moved") continue;
+      const docs = (s.docs || []).filter((d) => d === "Hộ chiếu gốc" || d === "Visa");
+      if (docs.length) {
+        needDocs.push(`${s.title} (${docs.join(", ")})`);
+      }
+    }
+    if (!needDocs.length) return null;
+    return { dayTitle: nextDay.title, items: needDocs };
+  }
+
+  /* ---------- Reordering & Original vs Actual Diff ---------- */
+  function moveStopInDay(tour, dayIndex, stopIndex, dir) {
+    const day = tour.days[dayIndex];
+    if (!day) return false;
+    const target = stopIndex + dir;
+    if (target < 0 || target >= day.stops.length) return false;
+    const [item] = day.stops.splice(stopIndex, 1);
+    day.stops.splice(target, 0, item);
+    tour.changeLog.unshift({
+      id: NK.h.uid("cl"),
+      at: new Date().toISOString(),
+      text: `Đổi thứ tự "${item.title}" trong ${day.title} (vị trí ${stopIndex + 1} → ${target + 1})`,
+      reason: ""
+    });
+    return true;
+  }
+
+  function moveStopToDay(tour, fromDayIdx, stopIndex, toDayIdx, reason) {
+    if (fromDayIdx === toDayIdx) return false;
+    const fromDay = tour.days[fromDayIdx];
+    const toDay = tour.days[toDayIdx];
+    if (!fromDay || !toDay) return false;
+    const [item] = fromDay.stops.splice(stopIndex, 1);
+    toDay.stops.push(item);
+    tour.changeLog.unshift({
+      id: NK.h.uid("cl"),
+      at: new Date().toISOString(),
+      text: `Chuyển "${item.title}" từ ${fromDay.title} → ${toDay.title}`,
+      reason: reason || ""
+    });
+    return true;
+  }
+
+  function computeItineraryDiff(tour) {
+    const diffs = [];
+    const origMap = new Map();
+    (tour.originalDays || []).forEach((d, di) => {
+      (d.stops || []).forEach((s, si) => {
+        origMap.set(s.id, { dayIdx: di, dayTitle: d.title, pos: si, title: s.title, type: s.type });
+      });
+    });
+
+    const currIds = new Set();
+    tour.days.forEach((d, di) => {
+      d.stops.forEach((s, si) => {
+        currIds.add(s.id);
+        const orig = origMap.get(s.id);
+        if (!orig) {
+          diffs.push({ kind: "added", label: "Thêm mới", text: `"${s.title}" → ${d.title}` });
+        } else if (orig.dayIdx !== di) {
+          diffs.push({ kind: "moved", label: "Đổi ngày", text: `"${s.title}": ${orig.dayTitle} → ${d.title}` });
+        } else if (orig.pos !== si) {
+          diffs.push({ kind: "reordered", label: "Đổi thứ tự", text: `"${s.title}" trong ${d.title} (#${orig.pos + 1} → #${si + 1})` });
+        }
+        if (s.status === "moved") {
+          diffs.push({ kind: "cancelled", label: "Dời / Hủy", text: `"${s.title}" (${d.title})` });
+        }
+      });
+    });
+
+    origMap.forEach((orig, id) => {
+      if (!currIds.has(id)) {
+        diffs.push({ kind: "removed", label: "Đã xóa", text: `"${orig.title}" (từ ${orig.dayTitle})` });
+      }
+    });
+
+    return diffs;
+  }
+
+  /* ---------- Finance Math ---------- */
+  function toVnd(amount, currency, rates) {
+    const cur = currency || "VND";
+    const r = (rates && Number(rates[cur])) || (cur === "VND" ? 1 : 0);
+    return (Number(amount) || 0) * r;
+  }
+
+  function sumCashBagVnd(bag, rates) {
+    if (!bag) return 0;
+    return Object.keys(bag).reduce((sum, cur) => sum + toVnd(bag[cur], cur, rates), 0);
+  }
+
+  function calcFinance(tour) {
+    const t = tour || getActiveTour();
+    const f = t.finance;
+    const rates = f.rates || { VND: 1 };
+    const pf = f.primaryForeign || "RMB";
+
+    const startVnd = sumCashBagVnd(f.startCash, rates);
+    const hasEndCash = Object.values(f.endCash || {}).some((v) => Number(v) > 0);
+    const endVnd = sumCashBagVnd(f.endCash, rates);
+
+    let tourOutVnd = 0;
+    let personalOutVnd = 0;
+    let incomeInVnd = 0;
+    let todayOutVnd = 0;
+    const byCurTour = {};
+    const byCurPersonal = {};
+    const byCurIncome = {};
+    const byCurToday = {};
+
+    const addCur = (map, cur, amt) => {
+      map[cur] = (map[cur] || 0) + amt;
+    };
+
+    for (const e of (f.expenses || [])) {
+      const amt = Number(e.amount) || 0;
+      const cur = e.currency || "VND";
+      const vnd = toVnd(amt, cur, rates);
+      if (e.category === "tour") {
+        tourOutVnd += vnd;
+        addCur(byCurTour, cur, amt);
+        if (e.dayIndex === t.activeDayIndex) {
+          todayOutVnd += vnd;
+          addCur(byCurToday, cur, amt);
+        }
+      } else if (e.category === "personal") {
+        personalOutVnd += vnd;
+        addCur(byCurPersonal, cur, amt);
+        if (e.dayIndex === t.activeDayIndex) {
+          todayOutVnd += vnd;
+          addCur(byCurToday, cur, amt);
+        }
+      } else if (e.category === "income") {
+        incomeInVnd += vnd;
+        addCur(byCurIncome, cur, amt);
+      }
+    }
+
+    const expectedEndVnd = startVnd + incomeInVnd - tourOutVnd - personalOutVnd;
+    const cashDiffVnd = hasEndCash ? (endVnd - expectedEndVnd) : null;
+
+    // Also compute per-currency expected cash for VND, primaryForeign, USD
+    const bagCurrencies = Array.from(new Set(["VND", pf, "USD"]));
+    const perCurrencyCash = {};
+    for (const c of bagCurrencies) {
+      const s = Number((f.startCash && f.startCash[c]) || 0);
+      const e = Number((f.endCash && f.endCash[c]) || 0);
+      const inc = byCurIncome[c] || 0;
+      const out = (byCurTour[c] || 0) + (byCurPersonal[c] || 0);
+      perCurrencyCash[c] = { start: s, end: e, expected: s + inc - out, diff: e - (s + inc - out) };
+    }
+
+    const declaredIncomeVnd = (Number(f.incomeFeeVnd) || 0) + (Number(f.incomeTipVnd) || 0) + (Number(f.incomeOtherVnd) || 0);
+    const netAfterPersonalVnd = declaredIncomeVnd - personalOutVnd;
+    const rawWalletDeltaVnd = hasEndCash ? (endVnd - startVnd) : null;
+
+    return {
+      rates,
+      primaryForeign: pf,
+      bagCurrencies,
+      startVnd,
+      endVnd,
+      hasEndCash,
+      tourOutVnd,
+      personalOutVnd,
+      incomeInVnd,
+      todayOutVnd,
+      byCurTour,
+      byCurPersonal,
+      byCurIncome,
+      byCurToday,
+      expectedEndVnd,
+      cashDiffVnd,
+      perCurrencyCash,
+      declaredIncomeVnd,
+      netAfterPersonalVnd,
+      rawWalletDeltaVnd
+    };
+  }
+
+  function formatCurMap(map) {
+    const entries = Object.entries(map || {}).filter(([, v]) => Math.abs(v) > 0.0001);
+    if (!entries.length) return "0 ₫";
+    return entries.map(([c, v]) => NK.h.fmtMoney(v, c)).join(" + ");
+  }
+
+  /* ---------- Copy Formatters & Generators ---------- */
+  function formatStopCopy(stop) {
+    const typeLabel = (NK.STOP_TYPES[stop.type] && NK.STOP_TYPES[stop.type].label) || "Điểm dừng";
+    const lines = [];
+    lines.push(`[${typeLabel.toUpperCase()}] ${stop.title}`);
+    if (stop.localName) lines.push(`Tên bản địa: ${stop.localName}`);
+    if (stop.city) lines.push(`Khu vực: ${stop.city}`);
+    if (stop.address) lines.push(`Địa chỉ: ${stop.address}`);
+    if (stop.localAddress) lines.push(`Địa chỉ bản địa: ${stop.localAddress}`);
+    if (stop.phone) lines.push(`Điện thoại: ${stop.phone}`);
+    if (stop.rating) lines.push(`Đánh giá: ${"★".repeat(stop.rating)}${"☆".repeat(5 - stop.rating)} (${stop.rating}/5)${stop.preference === "good" ? " — Nên quay lại" : stop.preference === "avoid" ? " — Cần né" : ""}`);
+
+    if (stop.type === "hotel") {
+      if (stop.distanceCenter) lines.push(`Khoảng cách trung tâm: ${stop.distanceCenter}`);
+      if (stop.hotelGuestNotes) lines.push(`Dặn dò của KS cho khách: ${stop.hotelGuestNotes}`);
+      if (stop.pros) lines.push(`Ưu thế: ${stop.pros}`);
+      if (stop.cons) lines.push(`Khuyết điểm: ${stop.cons}`);
+      if (stop.nearbyEvening) lines.push(`Xung quanh buổi tối: ${stop.nearbyEvening}`);
+    } else if (stop.type === "meal" || stop.type === "rest") {
+      if (stop.tasteSpeed) lines.push(`Khẩu vị / Phục vụ: ${stop.tasteSpeed}`);
+      if (stop.wcTags && stop.wcTags.length) lines.push(`WC: ${stop.wcTags.join(", ")}${stop.wcNote ? " — " + stop.wcNote : ""}`);
+      else if (stop.wcNote) lines.push(`WC: ${stop.wcNote}`);
+      if (stop.parkingStaff) lines.push(`Đỗ xe / HDV & Tài xế: ${stop.parkingStaff}`);
+    } else if (stop.type === "sight") {
+      if (stop.summary) lines.push(`Tóm tắt: ${stop.summary}`);
+      if (stop.docs && stop.docs.length) lines.push(`Giấy tờ cần mang: ${stop.docs.join(", ")}`);
+      if (stop.wcTags && stop.wcTags.length) lines.push(`WC: ${stop.wcTags.join(", ")}${stop.wcNote ? " — " + stop.wcNote : ""}`);
+      else if (stop.wcNote) lines.push(`WC: ${stop.wcNote}`);
+      if (stop.ticketing) lines.push(`Cổng vào / Đổi vé: ${stop.ticketing}`);
+      if (stop.hours) lines.push(`Giờ mở/đóng cửa: ${stop.hours}`);
+      if (stop.bestTime) lines.push(`Giờ đẹp nên có mặt: ${stop.bestTime}`);
+      if (stop.durationAvg) lines.push(`Thời lượng TB: ${stop.durationAvg}`);
+      if (stop.walkLevel) lines.push(`Mức độ đi bộ: ${stop.walkLevel}`);
+      if (stop.rules) lines.push(`Lưu ý / Điều cấm kỵ: ${stop.rules}`);
+      if (stop.elderKids) lines.push(`Người lớn tuổi / Trẻ nhỏ: ${stop.elderKids}`);
+      if (stop.groupPhotoSpot) lines.push(`Góc chụp ảnh đoàn: ${stop.groupPhotoSpot}`);
+      if (stop.waitCafe) lines.push(`Chỗ ngồi chờ / Cà phê: ${stop.waitCafe}`);
+      if (stop.shoppingTips) lines.push(`Đặc sản / Mua sắm: ${stop.shoppingTips}`);
+      if (stop.ticketPrices) lines.push(`Giá vé thực tế: ${stop.ticketPrices}`);
+      if (stop.planB) lines.push(`Dự phòng (Plan B): ${stop.planB}`);
+    } else if (stop.type === "flight") {
+      if (stop.flightNo) lines.push(`Chuyến bay: ${stop.flightNo}`);
+      if (stop.terminal) lines.push(`Nhà ga: ${stop.terminal}`);
+      if (stop.baggage) lines.push(`Hành lý: ${stop.baggage}`);
+      if (stop.taxRefund) lines.push(`Hoàn thuế: ${stop.taxRefund}`);
+      if (stop.rules) lines.push(`Lưu ý an ninh: ${stop.rules}`);
+    }
+
+    if (stop.seasonNote) lines.push(`Lưu ý theo mùa: ${stop.seasonNote}`);
+    if (stop.notes) lines.push(`Ghi chú cá nhân: ${stop.notes}`);
+    return lines.join("\n");
+  }
+
+  function formatIncidentCopy(inc, tour) {
+    const day = tour && tour.days[inc.dayIndex];
+    return [
+      `[SỰ CỐ TOUR] ${tour ? tour.title : ""}`,
+      day ? `Ngày: ${day.title}` : (inc.date ? `Ngày: ${NK.h.fmtDateShort(inc.date)}` : ""),
+      `- Sự cố: ${inc.what}`,
+      `- Đã xử lý: ${inc.action || "(chưa ghi)"}`,
+      `- Bài học rút ra: ${inc.lesson || "(chưa ghi)"}`
+    ].filter(Boolean).join("\n");
+  }
+
+  function generateZaloBrief(tour, dayIndex) {
+    const t = tour || getActiveTour();
+    if (!t) return "";
+    const idx = dayIndex !== undefined ? dayIndex : Math.min(t.activeDayIndex + 1, t.days.length - 1);
+    const day = t.days[idx];
+    if (!day) return "";
+
+    const lines = [];
+    lines.push(`Kính gửi Quý khách lịch trình & lưu ý ${day.title}:`);
+    lines.push("");
+
+    const activeStops = day.stops.filter((s) => s.type !== "transit" && s.status !== "moved");
+    const firstTime = (activeStops[0] && activeStops[0].time) || t.contacts.busStartTime || "";
+    lines.push(`• Giờ tập trung / xuất phát: ${firstTime ? `${firstTime} (tại sảnh khách sạn)` : "[nhập giờ tập trung trước khi gửi]"}`);
+
+    const docsSet = new Set();
+    const rulesList = [];
+    let hasWalkHeavy = false;
+    let hotel = null;
+
+    if (activeStops.length) {
+      lines.push("• Lịch trình dự kiến:");
+      for (const s of activeStops) {
+        const prefix = s.time ? `${s.time} – ` : "";
+        lines.push(`  - ${prefix}${s.title}`);
+        (s.docs || []).forEach((d) => {
+          if (d !== "Không cần") docsSet.add(d);
+        });
+        if (s.walkLevel === "Đi bộ nhiều" || s.walkLevel === "Nhiều dốc / bậc thang") hasWalkHeavy = true;
+        if (s.rules) rulesList.push(`${s.title}: ${s.rules}`);
+        if (s.type === "hotel") hotel = s;
+      }
+    }
+
+    lines.push("");
+    lines.push("• Lưu ý quan trọng:");
+    if (docsSet.size) {
+      lines.push(`  - GIẤY TỜ BẮT BUỘC: ${Array.from(docsSet).join(", ")}.`);
+    }
+    if (hasWalkHeavy) {
+      lines.push("  - Ngày này đi bộ nhiều, Quý khách vui lòng đi giày thể thao/đế mềm thoải mái.");
+    }
+    if (day.dayAlert) {
+      lines.push(`  - ${day.dayAlert}`);
+    }
+    for (const r of rulesList.slice(0, 3)) {
+      lines.push(`  - ${r}`);
+    }
+
+    const tonightNotes = (t.quickNotes || []).filter((n) => n.forTonight && !n.done);
+    for (const n of tonightNotes) {
+      lines.push(`  - ${n.text}`);
+    }
+
+    if (hotel) {
+      lines.push("");
+      lines.push(`• Khách sạn tối nay: ${hotel.title}`);
+      if (hotel.localAddress) lines.push(`  Địa chỉ: ${hotel.localAddress}`);
+    }
+
+    lines.push("");
+    lines.push("Chúc Quý khách nghỉ ngơi thật tốt để mai có một ngày tham quan nhiều niềm vui!");
+    return lines.join("\n");
+  }
+
+  function generateTourMarkdown(tour) {
+    const t = tour || getActiveTour();
+    if (!t) return "";
+    const h = NK.h;
+    const fin = calcFinance(t);
+    const diffs = computeItineraryDiff(t);
+    const lines = [];
+
+    lines.push(`# Nhật ký Tour: ${t.title}`);
+    lines.push("");
+    lines.push(`- **Tuyến:** ${t.route || "(chưa ghi)"}`);
+    lines.push(`- **Ngày khởi hành:** ${h.fmtDateShort(t.departureDate)} ${t.durationText ? `(${t.durationText})` : ""}`);
+    lines.push(`- **Tổng số khách:** ${getTotalPax(t)} (${(t.groups || []).length} nhóm)`);
+    lines.push(`- **Trạng thái quyết toán:** ${t.finance.settled ? "Đã quyết toán xong" : "Chưa quyết toán"}`);
+    lines.push(`- **Xuất lúc:** ${h.fmtDateTime(new Date().toISOString())}`);
+    lines.push("");
+
+    // Contacts
+    const c = t.contacts || {};
+    if (c.driverName || c.busPlate || c.operatorName || c.localGuideName) {
+      lines.push("## 1. Đầu mối vận hành");
+      if (c.driverName || c.busPlate) lines.push(`- **Tài xế:** ${c.driverName || ""} ${c.driverPhone ? `(${c.driverPhone})` : ""} — Biển số: ${c.busPlate || ""} (Giới hạn: ${c.driverHourLimit || "?"}h/ngày)`);
+      if (c.operatorName) lines.push(`- **Điều hành:** ${c.operatorName} ${c.operatorPhone ? `(${c.operatorPhone})` : ""}`);
+      if (c.localGuideName) lines.push(`- **Local Guide:** ${c.localGuideName} ${c.localGuidePhone ? `(${c.localGuidePhone})` : ""}`);
+      lines.push("");
+    }
+
+    // Itinerary diffs
+    if (diffs.length || (t.changeLog && t.changeLog.length)) {
+      lines.push("## 2. Thay đổi lịch trình (Gốc vs Thực tế)");
+      for (const d of diffs) {
+        lines.push(`- **[${d.label}]** ${d.text}`);
+      }
+      for (const cl of (t.changeLog || []).slice().reverse()) {
+        lines.push(`- ${h.fmtDateTime(cl.at)}: ${cl.text}${cl.reason ? ` — Lý do: ${cl.reason}` : ""}`);
+      }
+      lines.push("");
+    }
+
+    // Days & Stops
+    lines.push("## 3. Nhật ký chi tiết theo ngày");
+    t.days.forEach((d) => {
+      lines.push(`### ${d.title}`);
+      if (d.dayAlert) lines.push(`> Lưu ý ngày: ${d.dayAlert}`);
+      lines.push("");
+      for (const s of d.stops) {
+        const tm = NK.STOP_TYPES[s.type] || { label: "Điểm" };
+        const st = NK.STOP_STATUSES[s.status] || { label: "" };
+        const actual = s.actualStartTime ? ` *(thực tế ${s.actualStartTime}${s.actualEndTime ? "–" + s.actualEndTime : ""})*` : "";
+        lines.push(`- **${s.time ? s.time + " · " : ""}[${tm.label}] ${s.title}**${s.localName ? ` (${s.localName})` : ""} — *${st.label}*${actual}`);
+        if (s.summary) lines.push(`  - Tóm tắt: ${s.summary}`);
+        if (s.docs && s.docs.length) lines.push(`  - Giấy tờ: ${s.docs.join(", ")}`);
+        if ((s.wcTags && s.wcTags.length) || s.wcNote) lines.push(`  - WC: ${[...(s.wcTags || []), s.wcNote].filter(Boolean).join(" — ")}`);
+        if (s.type === "hotel") {
+          if (s.distanceCenter) lines.push(`  - Cách trung tâm: ${s.distanceCenter}`);
+          if (s.hotelGuestNotes) lines.push(`  - Dặn dò KS: ${s.hotelGuestNotes}`);
+          if (s.pros) lines.push(`  - Ưu thế: ${s.pros}`);
+          if (s.cons) lines.push(`  - Khuyết điểm: ${s.cons}`);
+        }
+        if (s.tasteSpeed) lines.push(`  - Khẩu vị / Phục vụ: ${s.tasteSpeed}`);
+        if (s.rules) lines.push(`  - Lưu ý / Cấm kỵ: ${s.rules}`);
+        if (s.notes) lines.push(`  - Ghi chú cá nhân: ${s.notes}`);
+        if (s.rating) lines.push(`  - Đánh giá: ${s.rating}/5${s.preference === "good" ? " (Nên quay lại)" : s.preference === "avoid" ? " (Cần né)" : ""}`);
+        if (s.photos && s.photos.length) {
+          lines.push(`  - Ảnh đã chụp (${s.photos.length}): ${s.photos.map((p, i) => p.caption || `Ảnh ${i + 1}`).join(", ")}`);
+        }
+      }
+      lines.push("");
+    });
+
+    // Checklists summary
+    lines.push("## 4. Tiến độ Checklist 3 giai đoạn");
+    const stageNames = { pre: "Trước tour", during: "Trong tour", post: "Sau tour" };
+    ["pre", "during", "post"].forEach((k) => {
+      const arr = t.checklists[k] || [];
+      const done = arr.filter((x) => x.done).length;
+      lines.push(`- **${stageNames[k]}:** ${done}/${arr.length} hoàn thành`);
+      arr.filter((x) => !x.done).forEach((x) => lines.push(`  - [ ] ${x.text}`));
+    });
+    lines.push("");
+
+    // Incidents & Post review
+    lines.push("## 5. Sự cố & Tổng kết rút kinh nghiệm");
+    if (t.incidents && t.incidents.length) {
+      for (const inc of t.incidents) {
+        lines.push(`- **Sự cố:** ${inc.what}`);
+        if (inc.action) lines.push(`  - Xử lý: ${inc.action}`);
+        if (inc.lesson) lines.push(`  - Bài học: ${inc.lesson}`);
+      }
+    } else {
+      lines.push("- Không có sự cố nào được ghi nhận.");
+    }
+    if (t.postReview.issues) lines.push(`- **Vấn đề phát sinh chung:** ${t.postReview.issues}`);
+    if (t.postReview.lessons) lines.push(`- **Lưu ý cho lần sau:** ${t.postReview.lessons}`);
+    if (t.postReview.vehicleNotes || t.postReview.vehicleRating) {
+      lines.push(`- **Đánh giá Xe & Tài xế (${t.postReview.vehicleRating || 0}/5):** ${t.postReview.vehicleNotes || ""}`);
+    }
+    lines.push("");
+
+    // Finance
+    lines.push("## 6. Tổng hợp Tài chính & Chi tiêu (Cá nhân)");
+    lines.push(`- **Tiền mang đi ngày xuất phát:** ${formatCurMap(t.finance.startCash)} (~${h.fmtMoney(fin.startVnd, "VND")})`);
+    lines.push(`- **Tổng Chi cho Đoàn:** ${formatCurMap(fin.byCurTour)} (~${h.fmtMoney(fin.tourOutVnd, "VND")})`);
+    lines.push(`- **Tổng Chi Cá nhân:** ${formatCurMap(fin.byCurPersonal)} (~${h.fmtMoney(fin.personalOutVnd, "VND")})`);
+    lines.push(`- **Tổng Khoản Thu:** ${formatCurMap(fin.byCurIncome)} (~${h.fmtMoney(fin.incomeInVnd, "VND")})`);
+    lines.push(`- **Tiền dự kiến còn lại:** ${h.fmtMoney(fin.expectedEndVnd, "VND")}`);
+    if (fin.hasEndCash) {
+      lines.push(`- **Tiền thực tế còn ngày về:** ${formatCurMap(t.finance.endCash)} (~${h.fmtMoney(fin.endVnd, "VND")})`);
+      lines.push(`- **Chênh lệch quỹ:** ${h.fmtSignedVnd(fin.cashDiffVnd)}`);
+    }
+    if (fin.declaredIncomeVnd > 0) {
+      lines.push(`- **Thu nhập tour (Công + Tip + Khác):** ${h.fmtMoney(fin.declaredIncomeVnd, "VND")}`);
+      lines.push(`- **Còn ròng sau khi trừ chi cá nhân:** ${h.fmtSignedVnd(fin.netAfterPersonalVnd)}`);
+    }
+    lines.push("");
+
+    if (t.finance.expenses && t.finance.expenses.length) {
+      lines.push("### Chi tiết Chi tiêu");
+      const catLabel = { tour: "Chi Đoàn", personal: "Cá nhân", income: "Thu" };
+      for (const e of t.finance.expenses) {
+        const dTitle = (t.days[e.dayIndex] && `N${e.dayIndex + 1}`) || "";
+        lines.push(`- [${catLabel[e.category] || e.category}] ${dTitle ? dTitle + " · " : ""}${e.note}: **${h.fmtMoney(e.amount, e.currency)}**`);
+      }
+      lines.push("");
+    }
+
+    return lines.join("\n");
+  }
+
+  function formatTourExpensesCopy(tour) {
+    const t = tour || getActiveTour();
+    const list = (t.finance.expenses || []).filter((e) => e.category === "tour");
+    if (!list.length) return "Chưa có khoản Chi cho Đoàn nào.";
+    const fin = calcFinance(t);
+    const lines = [`CHI PHÍ ĐOÀN — ${t.title}`, ""];
+    list.forEach((e, i) => {
+      const d = t.days[e.dayIndex] ? `Ngày ${e.dayIndex + 1}` : "";
+      lines.push(`${i + 1}. ${d ? `[${d}] ` : ""}${e.note}: ${NK.h.fmtMoney(e.amount, e.currency)}`);
+    });
+    lines.push("");
+    lines.push(`Tổng cộng: ${formatCurMap(fin.byCurTour)} (~${NK.h.fmtMoney(fin.tourOutVnd, "VND")})`);
+    return lines.join("\n");
+  }
+
+  function collectTourPhotoIds(tour) {
+    if (!tour) return [];
+    const ids = new Set();
+    (tour.quickDocs || []).forEach((p) => { if (p && p.id) ids.add(p.id); });
+    (tour.incidents || []).forEach((inc) => (inc.photos || []).forEach((p) => { if (p && p.id) ids.add(p.id); }));
+    ((tour.finance && tour.finance.expenses) || []).forEach((e) => { if (e && e.photoId) ids.add(e.photoId); });
+    (tour.days || []).forEach((d) => (d.stops || []).forEach((st) => (st.photos || []).forEach((p) => { if (p && p.id) ids.add(p.id); })));
+    return Array.from(ids);
+  }
+
+  function collectAllPhotoIds(appState) {
+    const s = appState || state;
+    if (!s) return [];
+    const ids = new Set();
+    for (const t of (s.tours || [])) {
+      (t.quickDocs || []).forEach((p) => ids.add(p.id));
+      (t.incidents || []).forEach((inc) => (inc.photos || []).forEach((p) => ids.add(p.id)));
+      ((t.finance && t.finance.expenses) || []).forEach((e) => { if (e.photoId) ids.add(e.photoId); });
+      (t.days || []).forEach((d) => (d.stops || []).forEach((st) => (st.photos || []).forEach((p) => ids.add(p.id))));
+    }
+    for (const pl of (s.places || [])) {
+      (pl.photos || []).forEach((p) => ids.add(p.id));
+    }
+    return Array.from(ids);
+  }
+
+  function collectPhotoEntries(scopeTourOnly) {
+    const out = [];
+    const tours = scopeTourOnly ? [getActiveTour()].filter(Boolean) : (state.tours || []);
+    for (const t of tours) {
+      for (const p of (t.quickDocs || [])) {
+        out.push({ id: p.id, caption: p.caption || "Tài liệu nóng", source: t.title, category: "doc", createdAt: p.createdAt || t.createdAt });
+      }
+      t.days.forEach((d) => {
+        d.stops.forEach((st) => {
+          (st.photos || []).forEach((p) => {
+            out.push({ id: p.id, caption: p.caption || st.title, source: `${st.title} (${d.title})`, category: st.type, createdAt: p.createdAt || st.updatedAt });
+          });
+        });
+      });
+      (t.finance.expenses || []).forEach((e) => {
+        if (e.photoId) {
+          out.push({ id: e.photoId, caption: `Hóa đơn: ${e.note}`, source: NK.h.fmtMoney(e.amount, e.currency), category: "receipt", createdAt: e.createdAt });
+        }
+      });
+      (t.incidents || []).forEach((inc) => {
+        (inc.photos || []).forEach((p) => {
+          out.push({ id: p.id, caption: p.caption || inc.what, source: "Sự cố tour", category: "doc", createdAt: p.createdAt || inc.createdAt });
+        });
+      });
+    }
+    // Dedupe by photo id
+    const seen = new Set();
+    return out
+      .filter((x) => { if (seen.has(x.id)) return false; seen.add(x.id); return true; })
+      .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+  }
+
+  function generateTourHtml(tour, photoMap) {
+    const t = tour || getActiveTour();
+    if (!t) return "";
+    const h = NK.h;
+    const esc = h.esc;
+    const nl2br = h.nl2br;
+    const photos = photoMap || {};
+    const fin = calcFinance(t);
+    const diffs = computeItineraryDiff(t);
+
+    const renderPhotoStrip = (list) => {
+      const valid = (list || []).filter((p) => p && photos[p.id]);
+      if (!valid.length) return "";
+      return `<div class="pgrid">${valid.map((p, i) => `
+        <figure class="pfig" onclick="zoomImg(this.querySelector('img'))">
+          <img src="${photos[p.id]}" alt="${esc(p.caption || `Ảnh ${i + 1}`)}">
+          ${p.caption ? `<figcaption>${esc(p.caption)}</figcaption>` : ""}
+        </figure>
+      `).join("")}</div>`;
+    };
+
+    const c = t.contacts || {};
+    const fo = t.flightOut || {};
+    const fb = t.flightBack || {};
+    const catLabel = { tour: "Chi Đoàn", personal: "Cá nhân", income: "Khoản Thu" };
+    const stageNames = { pre: "Trước tour", during: "Trong tour", post: "Sau tour" };
+    const pr = t.postReview || {};
+
+    return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nhật ký Tour — ${esc(t.title)}</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:#F6F6F4;color:#18181B;line-height:1.52;font-size:14.5px}
+  .wrap{max-width:900px;margin:0 auto;padding:24px 16px 56px}
+  .hero{background:#FFF;border:1px solid #E2E2DC;border-top:4px solid #1E3A5F;border-radius:14px;padding:20px 22px;margin-bottom:18px}
+  .hero-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+  h1{margin:0 0 8px;font-size:22px;line-height:1.25;color:#0F172A}
+  h2{margin:24px 0 10px;font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:#1E3A5F;border-bottom:1.5px solid #E2E2DC;padding-bottom:5px}
+  h3{margin:16px 0 8px;font-size:16px;color:#0F172A}
+  .meta{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13.5px;color:#3F3F46}
+  .btn-print{background:#1E3A5F;color:#FFF;border:none;border-radius:8px;padding:8px 14px;font-weight:600;font-size:13px;cursor:pointer}
+  .card{background:#FFF;border:1px solid #E2E2DC;border-radius:10px;padding:12px 15px;margin-bottom:10px}
+  .stop{border-left:3.5px solid #1D4ED8}
+  .stop.hotel{border-left-color:#6D28D9}
+  .stop.meal{border-left-color:#B45309}
+  .stop.rest{border-left-color:#0F766E}
+  .stop.flight{border-left-color:#334155}
+  .stop.transit{border-left:2px dashed #A1A1AA;background:#FAFAF8;color:#52525B;font-size:13px}
+  .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;background:#F1F5F9;color:#334155;margin-right:4px;margin-bottom:2px}
+  .badge.red{background:#FEF2F2;color:#B91C1C}
+  .badge.warn{background:#FEFCE8;color:#A16207}
+  .badge.ok{background:#F0FDF4;color:#15803D}
+  .stitle{font-weight:700;font-size:15.5px;margin:4px 0 2px}
+  .local{font-size:13px;color:#64646D;margin-bottom:4px}
+  .kv{margin:3px 0;font-size:13.5px;color:#27272A}
+  .kv strong{color:#0F172A}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+  .stat{background:#FAFAF8;border:1px solid #E2E2DC;border-radius:8px;padding:10px 12px}
+  .stat .lbl{font-size:11.5px;color:#64646D;font-weight:600}
+  .stat .val{font-size:17px;font-weight:750;font-variant-numeric:tabular-nums;margin-top:2px}
+  .pos{color:#15803D}.neg{color:#B91C1C}
+  .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin-top:8px}
+  .pfig{margin:0;border:1px solid #E2E2DC;border-radius:8px;overflow:hidden;background:#FAFAF8;cursor:zoom-in}
+  .pfig img{width:100%;height:125px;object-fit:cover;display:block}
+  .pfig figcaption{padding:5px 7px;font-size:11.5px;color:#3F3F46}
+  .alert{background:#EEF3F8;border:1px solid #CBD5E1;color:#1E3A5F;padding:8px 11px;border-radius:8px;font-size:13px;margin-bottom:10px}
+  ul.clean{margin:4px 0;padding-left:20px}
+  ul.clean li{margin:3px 0;font-size:13.5px}
+  .erow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid #E2E2DC;font-size:13.5px}
+  .erow:last-child{border-bottom:none}
+  .ethumb{width:38px;height:38px;object-fit:cover;border-radius:6px;border:1px solid #E2E2DC;cursor:zoom-in;vertical-align:middle;margin-left:6px}
+  #lb{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;align-items:center;justify-content:center;padding:16px;z-index:99;cursor:zoom-out}
+  #lb img{max-width:95vw;max-height:90vh;border-radius:8px;object-fit:contain}
+  @media print{
+    body{background:#FFF}
+    .wrap{max-width:none;padding:0}
+    .btn-print{display:none}
+    .card,.hero{box-shadow:none;break-inside:avoid}
+    .pfig img{height:110px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="hero-top">
+      <div>
+        <h1>${esc(t.title)}</h1>
+        <div class="meta">
+          ${t.route ? `<span><strong>Tuyến:</strong> ${esc(t.route)}</span>` : ""}
+          <span><strong>Khởi hành:</strong> ${esc(h.fmtDateShort(t.departureDate))} ${t.durationText ? `(${esc(t.durationText)})` : ""}</span>
+          <span><strong>Khách:</strong> ${getTotalPax(t)} (${(t.groups || []).length} nhóm)</span>
+          <span class="badge ${t.finance.settled ? "ok" : "warn"}">${t.finance.settled ? "Đã quyết toán" : "Chưa quyết toán"}</span>
+        </div>
+      </div>
+      <button class="btn-print" onclick="window.print()">In / Lưu PDF</button>
+    </div>
+    <div style="margin-top:8px;font-size:12px;color:#64646D;">Hồ sơ nhật ký cá nhân · Xuất lúc ${esc(h.fmtDateTime(new Date().toISOString()))}</div>
+  </header>
+
+  <h2>1. Đầu mối &amp; Chuyến bay</h2>
+  <div class="grid">
+    <div class="card">
+      <div class="kv"><strong>Tài xế / Xe:</strong> ${esc(c.driverName || "(chưa ghi)")} ${c.driverPhone ? `· ${esc(c.driverPhone)}` : ""} ${c.busPlate ? `· ${esc(c.busPlate)}` : ""}</div>
+      <div class="kv"><strong>Điều hành:</strong> ${esc(c.operatorName || "(chưa ghi)")} ${c.operatorPhone ? `· ${esc(c.operatorPhone)}` : ""}</div>
+      <div class="kv"><strong>Local Guide:</strong> ${esc(c.localGuideName || "(chưa ghi)")} ${c.localGuidePhone ? `· ${esc(c.localGuidePhone)}` : ""}</div>
+      <div class="kv"><strong>Lễ tân KS:</strong> ${esc(c.hotelName || "(chưa ghi)")} ${c.hotelPhone ? `· ${esc(c.hotelPhone)}` : ""}</div>
+    </div>
+    <div class="card">
+      <div class="kv"><strong>Chiều đi:</strong> ${esc(fo.flightNo || "(chưa ghi)")} ${fo.time ? `· ${esc(fo.time)}` : ""}</div>
+      ${fo.terminal ? `<div class="kv">${esc(fo.terminal)}</div>` : ""}
+      <div class="kv" style="margin-top:6px;"><strong>Chiều về:</strong> ${esc(fb.flightNo || "(chưa ghi)")} ${fb.time ? `· ${esc(fb.time)}` : ""}</div>
+      ${fo.baggage ? `<div class="kv"><strong>Hành lý:</strong> ${esc(fo.baggage)}</div>` : ""}
+    </div>
+  </div>
+  ${renderPhotoStrip(t.quickDocs)}
+
+  ${diffs.length || (t.changeLog && t.changeLog.length) ? `
+    <h2>2. Thay đổi lịch trình (Gốc vs Thực tế)</h2>
+    <div class="card">
+      <ul class="clean">
+        ${diffs.map((d) => `<li><strong>[${esc(d.label)}]</strong> ${esc(d.text)}</li>`).join("")}
+        ${(t.changeLog || []).slice().reverse().map((cl) => `<li>${esc(h.fmtDateTime(cl.at))} — ${esc(cl.text)}${cl.reason ? ` (Lý do: ${esc(cl.reason)})` : ""}</li>`).join("")}
+      </ul>
+    </div>
+  ` : ""}
+
+  <h2>3. Nhật ký chi tiết theo ngày</h2>
+  ${t.days.map((d) => `
+    <h3>${esc(d.title)}</h3>
+    ${d.dayAlert ? `<div class="alert"><strong>Lưu ý ngày:</strong> ${esc(d.dayAlert)}</div>` : ""}
+    ${d.stops.map((s) => {
+      const tm = NK.STOP_TYPES[s.type] || { label: "Điểm" };
+      const st = NK.STOP_STATUSES[s.status] || { label: "" };
+      const actual = s.actualStartTime ? ` · Thực tế ${esc(s.actualStartTime)}${s.actualEndTime ? "–" + esc(s.actualEndTime) : ""}` : "";
+      if (s.type === "transit") {
+        return `<div class="card stop transit"><strong>Di chuyển:</strong> ${esc([s.distance, s.duration, s.summary].filter(Boolean).join(" · ") || s.title)}${s.wcNote ? ` · WC: ${esc(s.wcNote)}` : ""}</div>`;
+      }
+      return `
+        <div class="card stop ${esc(s.type)}">
+          <div>
+            <span class="badge">${esc(tm.label)}</span>
+            ${s.time ? `<span class="badge">${esc(s.time)}</span>` : ""}
+            <span class="badge ${s.status === "done" ? "ok" : s.status === "moved" ? "warn" : ""}">${esc(st.label)}${actual}</span>
+            ${(s.docs || []).filter((x) => x !== "Không cần").map((x) => `<span class="badge red">${esc(x)}</span>`).join("")}
+            ${s.isPlanB ? `<span class="badge warn">Dự phòng (Plan B)</span>` : ""}
+            ${s.rating ? `<span class="badge">${"★".repeat(s.rating)}</span>` : ""}
+          </div>
+          <div class="stitle">${esc(s.title)}</div>
+          ${s.localName ? `<div class="local">${esc(s.localName)}${s.localAddress ? ` · ${esc(s.localAddress)}` : ""}</div>` : ""}
+          ${s.summary ? `<div class="kv">${nl2br(s.summary)}</div>` : ""}
+          ${s.phone ? `<div class="kv"><strong>Điện thoại:</strong> ${esc(s.phone)}</div>` : ""}
+          ${((s.wcTags && s.wcTags.length) || s.wcNote) ? `<div class="kv"><strong>WC:</strong> ${esc([...(s.wcTags || []), s.wcNote].filter(Boolean).join(" — "))}</div>` : ""}
+          ${s.type === "hotel" ? `
+            ${s.distanceCenter ? `<div class="kv"><strong>Cách trung tâm:</strong> ${esc(s.distanceCenter)}</div>` : ""}
+            ${s.hotelGuestNotes ? `<div class="kv"><strong>Dặn dò KS:</strong> ${nl2br(s.hotelGuestNotes)}</div>` : ""}
+            ${s.pros ? `<div class="kv"><strong class="pos">Ưu thế:</strong> ${nl2br(s.pros)}</div>` : ""}
+            ${s.cons ? `<div class="kv"><strong class="neg">Khuyết điểm:</strong> ${nl2br(s.cons)}</div>` : ""}
+          ` : ""}
+          ${s.tasteSpeed ? `<div class="kv"><strong>Khẩu vị / Phục vụ:</strong> ${nl2br(s.tasteSpeed)}</div>` : ""}
+          ${s.parkingStaff ? `<div class="kv"><strong>Đỗ xe / HDV:</strong> ${esc(s.parkingStaff)}</div>` : ""}
+          ${s.rules ? `<div class="kv"><strong>Lưu ý / Cấm kỵ:</strong> ${nl2br(s.rules)}</div>` : ""}
+          ${s.notes ? `<div class="kv"><strong>Ghi chú cá nhân:</strong> ${nl2br(s.notes)}</div>` : ""}
+          ${renderPhotoStrip(s.photos)}
+        </div>
+      `;
+    }).join("")}
+  `).join("")}
+
+  <h2>4. Checklist 3 giai đoạn</h2>
+  <div class="grid">
+    ${["pre", "during", "post"].map((k) => {
+      const arr = (t.checklists && t.checklists[k]) || [];
+      const done = arr.filter((x) => x.done).length;
+      return `
+        <div class="card">
+          <div class="kv"><strong>${stageNames[k]} (${done}/${arr.length})</strong></div>
+          <ul class="clean" style="list-style:none;padding-left:0;">
+            ${arr.map((x) => `<li>${x.done ? "☑" : "☐"} <span style="${x.done ? "text-decoration:line-through;color:#64646D;" : ""}">${esc(x.text)}</span></li>`).join("")}
+          </ul>
+        </div>
+      `;
+    }).join("")}
+  </div>
+
+  <h2>5. Sự cố &amp; Tổng kết rút kinh nghiệm</h2>
+  <div class="card">
+    ${(t.incidents && t.incidents.length) ? t.incidents.map((inc) => `
+      <div style="padding:6px 0;border-bottom:1px solid #E2E2DC;">
+        <div class="kv"><strong>Sự cố:</strong> ${esc(inc.what)}</div>
+        ${inc.action ? `<div class="kv"><strong>Xử lý:</strong> ${esc(inc.action)}</div>` : ""}
+        ${inc.lesson ? `<div class="kv"><strong>Bài học:</strong> ${esc(inc.lesson)}</div>` : ""}
+        ${renderPhotoStrip(inc.photos)}
+      </div>
+    `).join("") : `<div class="kv">Không có sự cố nào được ghi nhận.</div>`}
+    ${pr.issues ? `<div class="kv" style="margin-top:8px;"><strong>Vấn đề chung:</strong> ${nl2br(pr.issues)}</div>` : ""}
+    ${pr.lessons ? `<div class="kv"><strong>Lưu ý cho lần sau:</strong> ${nl2br(pr.lessons)}</div>` : ""}
+    ${(pr.vehicleRating || pr.vehicleNotes) ? `<div class="kv"><strong>Xe &amp; Tài xế (${pr.vehicleRating || 0}/5):</strong> ${esc(pr.vehicleNotes || "")}</div>` : ""}
+  </div>
+
+  <h2>6. Tài chính &amp; Lãi / Lỗ (Cá nhân)</h2>
+  <div class="grid" style="margin-bottom:10px;">
+    <div class="stat"><div class="lbl">Tiền mang đi ngày xuất phát</div><div class="val">${esc(h.fmtMoney(fin.startVnd, "VND"))}</div><div class="lbl">${esc(formatCurMap(t.finance.startCash))}</div></div>
+    <div class="stat"><div class="lbl">Chi Đoàn / Chi Cá nhân</div><div class="val">${esc(h.fmtMoney(fin.tourOutVnd + fin.personalOutVnd, "VND"))}</div><div class="lbl">Đoàn: ${esc(h.fmtMoney(fin.tourOutVnd, "VND"))} · Cá nhân: ${esc(h.fmtMoney(fin.personalOutVnd, "VND"))}</div></div>
+    <div class="stat"><div class="lbl">Đối soát quỹ ngày về</div><div class="val ${fin.cashDiffVnd !== null ? (fin.cashDiffVnd >= 0 ? "pos" : "neg") : ""}">${fin.hasEndCash ? esc(h.fmtSignedVnd(fin.cashDiffVnd)) : "Chưa nhập"}</div><div class="lbl">Dự kiến còn: ${esc(h.fmtMoney(fin.expectedEndVnd, "VND"))}</div></div>
+    <div class="stat"><div class="lbl">Lãi / Lỗ sau chi cá nhân</div><div class="val ${fin.netAfterPersonalVnd >= 0 ? "pos" : "neg"}">${esc(h.fmtSignedVnd(fin.netAfterPersonalVnd))}</div><div class="lbl">Thu nhập thuần: ${esc(h.fmtMoney(fin.declaredIncomeVnd, "VND"))}</div></div>
+  </div>
+  ${(t.finance.expenses && t.finance.expenses.length) ? `
+    <div class="card">
+      ${t.finance.expenses.map((e) => `
+        <div class="erow">
+          <div>
+            <span class="badge ${e.category === "income" ? "ok" : e.category === "personal" ? "warn" : ""}">${catLabel[e.category] || e.category}</span>
+            <strong>${esc(e.note)}</strong>
+            ${t.days[e.dayIndex] ? `<span style="color:#64646D;font-size:12px;"> · Ngày ${e.dayIndex + 1}</span>` : ""}
+            ${e.photoId && photos[e.photoId] ? `<img class="ethumb" src="${photos[e.photoId]}" alt="Hóa đơn" onclick="zoomImg(this)">` : ""}
+          </div>
+          <div style="font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;">${e.category === "income" ? "+" : "−"}${esc(h.fmtMoney(e.amount, e.currency))}</div>
+        </div>
+      `).join("")}
+    </div>
+  ` : ""}
+</div>
+<div id="lb" onclick="this.style.display='none'"><img id="lb-img" src="" alt=""></div>
+<script>function zoomImg(el){var lb=document.getElementById('lb');document.getElementById('lb-img').src=el.src;lb.style.display='flex';}</script>
+</body>
+</html>`;
+  }
+
+  function mergeBackupIntoState(payload, replaceAll) {
+    if (!payload || !payload.state) return null;
+    const incoming = payload.state;
+    if (replaceAll || !state) {
+      return incoming;
+    }
+    const cur = NK.h.cloneDeep(state);
+    const existingTourIds = new Set((cur.tours || []).map((t) => t.id));
+    let addedTours = 0;
+    for (const t of (incoming.tours || [])) {
+      if (!existingTourIds.has(t.id)) {
+        cur.tours.push(NK.h.cloneDeep(t));
+        existingTourIds.add(t.id);
+        addedTours++;
+      }
+    }
+    const existingPlaceIds = new Set((cur.places || []).map((p) => p.id));
+    let addedPlaces = 0;
+    for (const p of (incoming.places || [])) {
+      if (!existingPlaceIds.has(p.id)) {
+        cur.places.push(NK.h.cloneDeep(p));
+        existingPlaceIds.add(p.id);
+        addedPlaces++;
+      }
+    }
+    const existingContactIds = new Set((cur.trustedContacts || []).map((c) => c.id));
+    for (const c of (incoming.trustedContacts || [])) {
+      if (!existingContactIds.has(c.id)) {
+        cur.trustedContacts.push(NK.h.cloneDeep(c));
+        existingContactIds.add(c.id);
+      }
+    }
+    if (incoming.checklistTemplate) {
+      cur.checklistTemplate = cur.checklistTemplate || NK.db.defaultChecklistTemplate();
+      ["pre", "during", "post"].forEach((k) => {
+        cur.checklistTemplate[k] = NK.db.mergeChecklistItems(cur.checklistTemplate[k] || [], incoming.checklistTemplate[k] || []);
+      });
+    }
+    if (!cur.activeTourId && cur.tours.length) cur.activeTourId = cur.tours[0].id;
+    return { nextState: cur, addedTours, addedPlaces };
+  }
+
+  NK.ui = ui;
+  NK.store = {
+    getState,
+    setState,
+    mutate,
+    recordDeleted,
+    saveNow,
+    subscribe,
+    notify,
+    getActiveTour,
+    getActiveDay,
+    getTotalPax,
+    getBoardedPax,
+    findMatchingPlace,
+    applyPlaceToStop,
+    syncStopToPlace,
+    enrichTourFromPlaces,
+    getMissingHotelPhotos,
+    getDayReminders,
+    getTomorrowDocAlert,
+    moveStopInDay,
+    moveStopToDay,
+    computeItineraryDiff,
+    toVnd,
+    calcFinance,
+    formatCurMap,
+    formatStopCopy,
+    formatIncidentCopy,
+    generateZaloBrief,
+    generateTourMarkdown,
+    generateTourHtml,
+    formatTourExpensesCopy,
+    collectTourPhotoIds,
+    collectAllPhotoIds,
+    collectPhotoEntries,
+    mergeBackupIntoState
+  };
+})(window);
