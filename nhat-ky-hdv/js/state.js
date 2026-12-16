@@ -397,6 +397,45 @@
   }
 
   /* ---------- Finance Math ---------- */
+  function getTourCurrencies(tour) {
+    const t = tour || getActiveTour();
+    const set = new Set(["VND"]);
+    (NK.DEFAULT_CURRENCIES || []).forEach((c) => set.add(c));
+    if (state && state.customRates && typeof state.customRates === "object") {
+      Object.keys(state.customRates).forEach((c) => set.add(String(c).toUpperCase()));
+    }
+    if (t && t.finance) {
+      if (t.finance.primaryForeign) set.add(String(t.finance.primaryForeign).toUpperCase());
+      if (t.finance.rates && typeof t.finance.rates === "object") {
+        Object.keys(t.finance.rates).forEach((c) => set.add(String(c).toUpperCase()));
+      }
+      (t.finance.bagCurrencies || []).forEach((c) => set.add(String(c).toUpperCase()));
+      (t.finance.expenses || []).forEach((e) => { if (e && e.currency) set.add(String(e.currency).toUpperCase()); });
+    }
+    if (t && t.tipConfig && t.tipConfig.currency) set.add(String(t.tipConfig.currency).toUpperCase());
+    if (t && Array.isArray(t.options)) t.options.forEach((o) => { if (o && o.currency) set.add(String(o.currency).toUpperCase()); });
+    const removed = new Set((t && t.finance && Array.isArray(t.finance.hiddenCurrencies)) ? t.finance.hiddenCurrencies : []);
+    return Array.from(set).filter((c) => c === "VND" || !removed.has(c));
+  }
+
+  function getBagCurrencies(tour) {
+    const t = tour || getActiveTour();
+    const f = (t && t.finance) || {};
+    const pf = f.primaryForeign || "RMB";
+    const set = new Set(["VND", pf, "USD"]);
+    (f.bagCurrencies || []).forEach((c) => set.add(String(c).toUpperCase()));
+    Object.entries(f.startCash || {}).forEach(([c, v]) => { if (Number(v) > 0) set.add(c); });
+    Object.entries(f.endCash || {}).forEach(([c, v]) => { if (Number(v) > 0) set.add(c); });
+    return Array.from(set);
+  }
+
+  function getEffectiveRates(tour) {
+    const t = tour || getActiveTour();
+    const globalRates = (state && state.customRates && typeof state.customRates === "object") ? state.customRates : {};
+    const tourRates = (t && t.finance && t.finance.rates) || {};
+    return Object.assign({ VND: 1 }, globalRates, tourRates);
+  }
+
   function toVnd(amount, currency, rates) {
     const cur = currency || "VND";
     const r = (rates && Number(rates[cur])) || (cur === "VND" ? 1 : 0);
@@ -411,7 +450,7 @@
   function calcFinance(tour) {
     const t = tour || getActiveTour();
     const f = t.finance;
-    const rates = f.rates || { VND: 1 };
+    const rates = getEffectiveRates(t);
     const pf = f.primaryForeign || "RMB";
 
     const startVnd = sumCashBagVnd(f.startCash, rates);
@@ -458,8 +497,8 @@
     const expectedEndVnd = startVnd + incomeInVnd - tourOutVnd - personalOutVnd;
     const cashDiffVnd = hasEndCash ? (endVnd - expectedEndVnd) : null;
 
-    // Also compute per-currency expected cash for VND, primaryForeign, USD
-    const bagCurrencies = Array.from(new Set(["VND", pf, "USD"]));
+    // Also compute per-currency expected cash for VND, primaryForeign, USD + any custom bag currencies
+    const bagCurrencies = getBagCurrencies(t);
     const perCurrencyCash = {};
     for (const c of bagCurrencies) {
       const s = Number((f.startCash && f.startCash[c]) || 0);
@@ -1162,6 +1201,9 @@
         cur.checklistTemplate[k] = NK.db.mergeChecklistItems(cur.checklistTemplate[k] || [], incoming.checklistTemplate[k] || []);
       });
     }
+    if (incoming.customRates && typeof incoming.customRates === "object") {
+      cur.customRates = Object.assign({}, incoming.customRates, cur.customRates || {});
+    }
     if (!cur.activeTourId && cur.tours.length) cur.activeTourId = cur.tours[0].id;
     return { nextState: cur, addedTours, addedPlaces };
   }
@@ -1189,6 +1231,9 @@
     moveStopInDay,
     moveStopToDay,
     computeItineraryDiff,
+    getTourCurrencies,
+    getBagCurrencies,
+    getEffectiveRates,
     toVnd,
     calcFinance,
     formatCurMap,

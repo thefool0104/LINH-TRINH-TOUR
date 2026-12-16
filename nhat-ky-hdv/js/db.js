@@ -452,9 +452,11 @@
       finance: {
         primaryForeign: (opts && opts.primaryForeign) || "RMB",
         rates: Object.assign(
-          { VND: 1, RMB: 3600, USD: 25500, THB: 750, JPY: 170, KRW: 19, EUR: 27500 },
+          { VND: 1, RMB: 4000, USD: 25500, THB: 750, JPY: 170, KRW: 19, EUR: 27500 },
+          (opts && opts.customRates) || {},
           (opts && opts.rates) || {}
         ),
+        bagCurrencies: [],
         startCash: { VND: 0, RMB: 0, USD: 0 },
         endCash: { VND: 0, RMB: 0, USD: 0 },
         incomeFeeVnd: 0,

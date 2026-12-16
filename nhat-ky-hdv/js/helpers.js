@@ -5,7 +5,7 @@
   "use strict";
 
   const NK = (global.NK = global.NK || {});
-  const APP_VERSION = "v8";
+  const APP_VERSION = "v9";
 
   const STOP_TYPES = {
     sight: { label: "Tham quan", icon: "i-map-pin", badge: "badge-sight" },
@@ -77,6 +77,8 @@
   ];
 
   const DEFAULT_CURRENCIES = ["VND", "RMB", "USD", "THB", "JPY", "KRW", "EUR"];
+
+  const EXTRA_CURRENCY_PRESETS = ["TWD", "HKD", "MOP", "SGD", "MYR", "AUD", "GBP", "CAD", "CHF", "KHR", "LAK", "IDR", "PHP"];
 
   const CURRENCY_LABELS = {
     VND: "₫",
@@ -326,11 +328,17 @@
    *  - "Tip tài xế 30 usd" -> { note: "Tip tài xế", amount: 30, currency: "USD" }
    *  - "Thu option 250000" -> { note: "Thu option", amount: 250000, currency: "VND" }
    */
-  function parseSmartExpense(input, defaultCurrency) {
+  function parseSmartExpense(input, defaultCurrency, extraCurrencies) {
     const text = String(input || "").trim();
     if (!text) return { note: "", amount: 0, currency: defaultCurrency || "VND" };
 
-    const regex = /(\d+(?:[.,]\d+)*)\s*(nhân dân tệ|triệu|trieu|nghìn|nghin|ngàn|euro|baht|bath|đồng|dong|vnd|rmb|cny|ndt|usd|thb|jpy|krw|eur|yên|yen|won|tệ|te|đô|do|tr|\$|đ|k)?(?=$|[\s,.;:!?()/\\\-–—])/gi;
+    const extraList = Array.isArray(extraCurrencies)
+      ? Array.from(new Set(extraCurrencies.map((c) => String(c || "").trim().toUpperCase()).filter((c) => /^[A-Z]{2,6}$/.test(c))))
+          .sort((a, b) => b.length - a.length)
+      : [];
+    const baseUnits = "nhân dân tệ|triệu|trieu|nghìn|nghin|ngàn|euro|baht|bath|đồng|dong|vnd|rmb|cny|ndt|usd|thb|jpy|krw|eur|yên|yen|won|tệ|te|đô|do|tr|\\$|đ|k";
+    const extraPattern = extraList.length ? extraList.map((c) => c.toLowerCase()).join("|") + "|" : "";
+    const regex = new RegExp(`(\\d+(?:[.,]\\d+)*)\\s*(${extraPattern}${baseUnits})?(?=$|[\\s,.;:!?()/\\\\\\-–—])`, "gi");
     let bestMatch = null;
     let m;
     while ((m = regex.exec(text)) !== null) {
@@ -380,6 +388,8 @@
       currency = "EUR";
     } else if (["đ", "đồng", "dong", "vnd"].includes(unit)) {
       currency = "VND";
+    } else if (unit && extraList.includes(unit.toUpperCase())) {
+      currency = unit.toUpperCase();
     }
 
     const note = (text.slice(0, bestMatch.index) + " " + text.slice(bestMatch.index + bestMatch[0].length))
@@ -996,6 +1006,7 @@
   NK.HOTEL_PHOTO_CHECKS = HOTEL_PHOTO_CHECKS;
   NK.PIN_LABEL_OPTIONS = PIN_LABEL_OPTIONS;
   NK.DEFAULT_CURRENCIES = DEFAULT_CURRENCIES;
+  NK.EXTRA_CURRENCY_PRESETS = EXTRA_CURRENCY_PRESETS;
   NK.CURRENCY_LABELS = CURRENCY_LABELS;
 
   NK.h = {

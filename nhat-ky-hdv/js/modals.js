@@ -1403,7 +1403,8 @@
   function openAddOptionModal() {
     const tour = NK.store.getActiveTour();
     const cur = (tour && tour.finance.primaryForeign) || "RMB";
-    const { icon } = NK.h;
+    const currencies = NK.store.getTourCurrencies(tour);
+    const { icon, esc } = NK.h;
     modalRoot().innerHTML = `
       <div class="modal-backdrop" data-action="close-modal">
         <div class="modal-panel" data-stop-propagation="1">
@@ -1416,12 +1417,101 @@
             <div class="grid-3">
               <div class="field"><label>Giá thu khách</label><input type="number" step="any" name="sellPrice" class="input num" value="0"></div>
               <div class="field"><label>Giá gốc</label><input type="number" step="any" name="costPrice" class="input num" value="0"></div>
-              <div class="field"><label>Tiền tệ</label><select name="currency" class="select">${NK.DEFAULT_CURRENCIES.map((c) => `<option value="${c}" ${c === cur ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+              <div class="field">
+                <label>Tiền tệ</label>
+                <div class="input-group">
+                  <select id="opt-currency-select" name="currency" class="select">${currencies.map((c) => `<option value="${esc(c)}" ${c === cur ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+                  <button type="button" class="btn btn-sm" style="padding:0 9px;" data-action="open-currency-modal" data-secondary="1" title="Thêm loại tiền mới / sửa tỷ giá" aria-label="Thêm loại tiền">+</button>
+                </div>
+              </div>
             </div>
           </form>
           <div class="modal-footer">
             <button type="button" class="btn btn-sm" data-action="close-modal">Hủy</button>
             <button type="submit" form="opt-form" class="btn btn-sm btn-primary">Tạo Option</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openCurrencyModal(secondary) {
+    const tour = NK.store.getActiveTour();
+    if (!tour) return;
+    const { esc, icon } = NK.h;
+    const isSec = Boolean(secondary);
+    const closeAct = isSec ? "close-secondary-modal" : "close-modal";
+    const currencies = NK.store.getTourCurrencies(tour).filter((c) => c !== "VND");
+    const bagSet = new Set(NK.store.getBagCurrencies(tour));
+    const rates = NK.store.getEffectiveRates(tour);
+    const pf = (tour.finance && tour.finance.primaryForeign) || "RMB";
+    const presets = (NK.EXTRA_CURRENCY_PRESETS || []).filter((c) => !currencies.includes(c));
+
+    modalRoot(isSec).innerHTML = `
+      <div class="modal-backdrop" data-action="${closeAct}">
+        <div class="modal-panel" data-stop-propagation="1" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <h2 class="modal-title">Loại tiền tệ &amp; Tỷ giá (→ VND)</h2>
+            <button type="button" class="icon-btn" data-action="${closeAct}" aria-label="Đóng">${icon("i-x")}</button>
+          </div>
+          <div class="modal-body">
+            <form id="cur-add-form" data-action="add-currency-form" data-secondary="${isSec ? "1" : "0"}">
+              ${presets.length ? `
+                <div class="field">
+                  <label>Chọn nhanh mã phổ biến</label>
+                  <div class="chip-group">
+                    ${presets.map((c) => `<button type="button" class="chip" style="padding:3px 9px;font-size:11.5px;" data-action="cur-preset-chip" data-val="${esc(c)}">${esc(c)}</button>`).join("")}
+                  </div>
+                </div>
+              ` : ""}
+              <div class="grid-2">
+                <div class="field">
+                  <label for="cur-new-code">Mã tiền tệ (2–6 chữ cái) *</label>
+                  <input type="text" id="cur-new-code" name="code" class="input input-sm" maxlength="6" placeholder="VD: TWD, HKD, SGD..." style="text-transform:uppercase;" required>
+                </div>
+                <div class="field">
+                  <label for="cur-new-rate">Tỷ giá: 1 mã = ? VND *</label>
+                  <input type="number" step="any" id="cur-new-rate" name="rate" class="input input-sm num" min="0" placeholder="VD: 790" required>
+                </div>
+              </div>
+              <div class="field" style="display:flex;flex-direction:column;gap:5px;">
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;cursor:pointer;margin:0;">
+                  <input type="checkbox" name="showInBag" checked style="width:15px;height:15px;accent-color:var(--primary);">
+                  <span>Hiện trong ví tiền mang đi / ngày về của tour này</span>
+                </label>
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;cursor:pointer;margin:0;">
+                  <input type="checkbox" name="saveGlobal" checked style="width:15px;height:15px;accent-color:var(--primary);">
+                  <span>Lưu vào hệ thống để dùng cho các tour sau</span>
+                </label>
+              </div>
+              <button type="submit" class="btn btn-sm btn-primary">${icon("i-plus", "icon-sm")} Thêm / Cập nhật loại tiền</button>
+            </form>
+
+            <div class="divider"></div>
+            <div class="fw-700 text-sm" style="margin-bottom:6px;">Danh sách tỷ giá của tour hiện tại (VND = 1)</div>
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              ${currencies.map((c) => {
+                const isDefault = (NK.DEFAULT_CURRENCIES || []).includes(c);
+                const canDelete = c !== pf && c !== "USD" && !isDefault;
+                return `
+                  <div class="check-row" style="align-items:center;padding:6px 0;">
+                    <span class="fw-700 text-sm" style="width:52px;">${esc(c)}</span>
+                    <span class="text-xs muted">1 ${esc(c)} =</span>
+                    <input type="number" step="any" class="input input-sm num" style="flex:1;min-width:90px;text-align:right;" value="${Number(rates[c]) || 0}" data-action="update-rate" data-cur="${esc(c)}" aria-label="Tỷ giá ${esc(c)}">
+                    <span class="text-xs muted">₫</span>
+                    <label style="display:inline-flex;align-items:center;gap:3px;font-size:11.5px;margin:0 0 0 6px;cursor:pointer;" title="Hiện ở ví mang đi / ngày về">
+                      <input type="checkbox" ${bagSet.has(c) ? "checked" : ""} ${c === pf || c === "USD" ? "disabled" : ""} data-action="cur-toggle-bag" data-cur="${esc(c)}">
+                      Ví
+                    </label>
+                    ${canDelete ? `<button type="button" class="btn btn-xs btn-ghost muted" data-action="cur-delete" data-cur="${esc(c)}" data-secondary="${isSec ? "1" : "0"}" title="Xóa mã ${esc(c)}">×</button>` : `<span style="width:24px;"></span>`}
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </div>
+          <div class="modal-footer">
+            <span class="text-xs muted">Tỷ giá áp dụng cho Chi tiêu, Tiền Tip và Option Tour.</span>
+            <button type="button" class="btn btn-sm btn-primary" data-action="${closeAct}">Xong</button>
           </div>
         </div>
       </div>
@@ -1550,6 +1640,7 @@
     openTimerModal,
     openGlobalSearchModal,
     openAddOptionModal,
+    openCurrencyModal,
     openAddIncidentModal,
     openAddContactModal,
     openMoveDayReasonModal

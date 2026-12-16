@@ -447,7 +447,7 @@
         <div class="divider"></div>
         <div class="btn-row" style="justify-content:space-between;">
           <div class="btn-row" style="gap:6px;">
-            <span class="badge badge-primary">Phiên bản ${esc(NK.APP_VERSION || "v8")}</span>
+            <span class="badge badge-primary">Phiên bản ${esc(NK.APP_VERSION || "v9")}</span>
             <button type="button" class="btn btn-xs" data-action="app-force-update">${icon("i-refresh", "icon-sm")} Cập nhật bản mới nhất</button>
           </div>
           <div class="btn-row" style="gap:6px;">

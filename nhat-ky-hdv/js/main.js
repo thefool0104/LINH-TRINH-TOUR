@@ -150,7 +150,7 @@
   function applySmartExpenseToInputs(text) {
     const tour = NK.store.getActiveTour();
     const defCur = (tour && tour.finance.primaryForeign) || "VND";
-    const parsed = NK.h.parseSmartExpense(text, defCur);
+    const parsed = NK.h.parseSmartExpense(text, defCur, NK.store.getTourCurrencies(tour));
     const amtEl = document.getElementById("exp-amount");
     const curEl = document.getElementById("exp-currency");
     const noteEl = document.getElementById("exp-note");
@@ -268,7 +268,7 @@
     // Ignore actions that are exclusively form/change/input triggers
     if (["add-task-form", "set-group-count-form", "update-group-field", "update-equip-field",
       "update-tip-config", "update-opt-pax", "update-cash", "update-finance-field", "update-rate",
-      "add-expense-form", "kb-search", "kb-city", "kb-pref", "update-post-review", "contact-city",
+      "add-expense-form", "add-currency-form", "cur-toggle-bag", "kb-search", "kb-city", "kb-pref", "update-post-review", "contact-city",
       "upload-quick-doc", "rename-quick-doc", "upload-expense-photo", "import-full-backup",
       "move-stop-day", "ed-upload-photos", "ed-photo-caption", "ed-save-form", "tc-submit-form",
       "tc-submit-paste", "tc-submit-json", "tc-json-file", "te-submit", "save-day-form",
@@ -1083,6 +1083,47 @@
       case "open-add-option":
         modals.openAddOptionModal();
         break;
+      case "open-currency-modal":
+        if (!tour) return;
+        modals.openCurrencyModal(el.getAttribute("data-secondary") === "1");
+        break;
+      case "cur-preset-chip": {
+        const val = String(el.getAttribute("data-val") || "").toUpperCase();
+        const codeEl = document.getElementById("cur-new-code");
+        const rateEl = document.getElementById("cur-new-rate");
+        if (codeEl && val) codeEl.value = val;
+        if (rateEl) { rateEl.focus(); rateEl.select(); }
+        break;
+      }
+      case "cur-delete": {
+        if (!tour) return;
+        const cur = String(el.getAttribute("data-cur") || "").toUpperCase();
+        const isSec = el.getAttribute("data-secondary") === "1";
+        const pf = (tour.finance && tour.finance.primaryForeign) || "RMB";
+        if (!cur || cur === "VND" || cur === "USD" || cur === pf || (NK.DEFAULT_CURRENCIES || []).includes(cur)) return;
+        store.mutate((s) => {
+          if (tour.finance && tour.finance.rates) delete tour.finance.rates[cur];
+          if (tour.finance && Array.isArray(tour.finance.bagCurrencies)) {
+            tour.finance.bagCurrencies = tour.finance.bagCurrencies.filter((c) => c !== cur);
+          }
+          if (s.customRates && typeof s.customRates === "object") {
+            delete s.customRates[cur];
+          }
+        });
+        const optSel = document.getElementById("opt-currency-select");
+        if (optSel) {
+          const prev = optSel.value;
+          const list = store.getTourCurrencies(tour);
+          const next = list.includes(prev) ? prev : pf;
+          optSel.innerHTML = list.map((c) => `<option value="${h.esc(c)}" ${c === next ? "selected" : ""}>${h.esc(c)}</option>`).join("");
+        }
+        modals.openCurrencyModal(isSec);
+        const stillUsed = store.getTourCurrencies(tour).includes(cur);
+        h.toast(stillUsed
+          ? `Đã bỏ tỷ giá mặc định của ${cur} (vẫn hiện vì có khoản đang dùng).`
+          : `Đã xóa loại tiền ${cur}.`);
+        break;
+      }
       case "delete-option": {
         if (!tour) return;
         const id = el.getAttribute("data-id");
@@ -1582,6 +1623,24 @@
         });
         break;
       }
+      case "cur-toggle-bag": {
+        if (!tour) return;
+        const cur = String(el.getAttribute("data-cur") || "").toUpperCase();
+        const pf = (tour.finance && tour.finance.primaryForeign) || "RMB";
+        if (!cur || cur === "VND" || cur === "USD" || cur === pf) return;
+        const checked = Boolean(el.checked);
+        store.mutate(() => {
+          const list = Array.isArray(tour.finance.bagCurrencies) ? tour.finance.bagCurrencies.slice() : [];
+          const has = list.includes(cur);
+          if (checked && !has) list.push(cur);
+          if (!checked && has) {
+            tour.finance.bagCurrencies = list.filter((c) => c !== cur);
+          } else {
+            tour.finance.bagCurrencies = list;
+          }
+        });
+        break;
+      }
       case "kb-city":
         NK.ui.kbCityFilter = el.value;
         renderApp();
@@ -1746,6 +1805,52 @@
         h.toast(`Đã cập nhật danh sách ${count} nhóm.`);
         break;
       }
+      case "add-currency-form": {
+        if (!tour) return;
+        const code = String(fd.get("code") || "").trim().toUpperCase();
+        const rate = Number(fd.get("rate"));
+        const showInBag = fd.get("showInBag") === "on";
+        const saveGlobal = fd.get("saveGlobal") === "on";
+        const isSec = form.getAttribute("data-secondary") === "1";
+        if (!/^[A-Z]{2,6}$/.test(code) || code === "VND") {
+          h.toast("Mã tiền tệ cần 2–6 chữ cái không dấu (VD: TWD, HKD) và khác VND.");
+          return;
+        }
+        if (!(rate > 0)) {
+          h.toast(`Vui lòng nhập tỷ giá > 0 (1 ${code} = ? VND).`);
+          return;
+        }
+        const pf = (tour.finance && tour.finance.primaryForeign) || "RMB";
+        store.mutate((s) => {
+          tour.finance.rates = tour.finance.rates || {};
+          tour.finance.rates[code] = rate;
+          if (Array.isArray(tour.finance.hiddenCurrencies)) {
+            tour.finance.hiddenCurrencies = tour.finance.hiddenCurrencies.filter((c) => c !== code);
+          }
+          const bag = Array.isArray(tour.finance.bagCurrencies) ? tour.finance.bagCurrencies.slice() : [];
+          if (showInBag && code !== pf && code !== "USD" && !bag.includes(code)) {
+            bag.push(code);
+          } else if (!showInBag) {
+            const idx = bag.indexOf(code);
+            if (idx >= 0) bag.splice(idx, 1);
+          }
+          tour.finance.bagCurrencies = bag;
+          if (saveGlobal) {
+            s.customRates = s.customRates || {};
+            s.customRates[code] = rate;
+          }
+        });
+        const optSel = document.getElementById("opt-currency-select");
+        if (optSel) {
+          const list = store.getTourCurrencies(tour);
+          optSel.innerHTML = list.map((c) => `<option value="${h.esc(c)}" ${c === code ? "selected" : ""}>${h.esc(c)}</option>`).join("");
+        }
+        const expCurSel = document.getElementById("exp-currency");
+        if (expCurSel && !isSec) expCurSel.value = code;
+        NK.modals.openCurrencyModal(isSec);
+        h.toast(`Đã lưu ${code} (1 ${code} = ${h.fmtNum(rate)} ₫).`);
+        break;
+      }
       case "add-expense-form": {
         if (!tour) return;
         let amount = Number(fd.get("amount")) || 0;
@@ -1753,7 +1858,7 @@
         let note = String(fd.get("note") || "").trim();
         const smartEl = document.getElementById("exp-smart");
         if ((!amount || !note) && smartEl && smartEl.value.trim()) {
-          const parsed = h.parseSmartExpense(smartEl.value.trim(), tour.finance.primaryForeign || "VND");
+          const parsed = h.parseSmartExpense(smartEl.value.trim(), tour.finance.primaryForeign || "VND", store.getTourCurrencies(tour));
           if (!amount) amount = parsed.amount;
           if (!note) note = parsed.note;
           currency = parsed.currency;
@@ -1842,6 +1947,7 @@
           durationText: `${numDays} ngày`,
           primaryForeign: pf,
           rates: { [pf]: rate },
+          customRates: store.getState().customRates,
           days,
           checklistTemplate: store.getState().checklistTemplate
         });
@@ -1864,6 +1970,7 @@
           title,
           route: title,
           departureDate: String(fd.get("departureDate") || h.todayIso()),
+          customRates: store.getState().customRates,
           days,
           checklistTemplate: store.getState().checklistTemplate
         });
@@ -1877,6 +1984,7 @@
 
         if (info.kind === "itinerary") {
           const newTour = NK.db.createEmptyTour(Object.assign({}, info.parsed, {
+            customRates: store.getState().customRates,
             checklistTemplate: store.getState().checklistTemplate
           }));
           finishCreateTour(newTour);
@@ -2223,7 +2331,7 @@
 
     const statusNote = document.getElementById("storage-status-note");
     if (statusNote) {
-      const ver = NK.APP_VERSION || "v8";
+      const ver = NK.APP_VERSION || "v9";
       statusNote.innerHTML = NK.db.isUsingFallback()
         ? `Nhật ký HDV <strong>${ver}</strong> · localStorage.<br>Nên sao lưu .json thường xuyên.`
         : `Nhật ký HDV <strong>${ver}</strong> · Offline.<br>Hỗ trợ sao lưu .json &amp; .md.`;
@@ -2232,13 +2340,13 @@
     // Register Service Worker on http/https (skip silently on file://)
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
       const hadController = Boolean(navigator.serviceWorker.controller);
-      navigator.serviceWorker.register("./sw.js?v=8", { updateViaCache: "none" })
+      navigator.serviceWorker.register("./sw.js?v=9", { updateViaCache: "none" })
         .then((reg) => {
           if (navigator.onLine !== false) reg.update().catch(() => {});
         })
         .catch(() => {});
       navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (hadController) NK.h.toast(`Đã cập nhật bản mới (${NK.APP_VERSION || "v8"}). Tải lại nếu cần.`);
+        if (hadController) NK.h.toast(`Đã cập nhật bản mới (${NK.APP_VERSION || "v9"}). Tải lại nếu cần.`);
       });
     }
 

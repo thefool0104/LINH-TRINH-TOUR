@@ -212,7 +212,11 @@
     const myShare = totalCollected - (Number(tc.paidDriver) || 0) - (Number(tc.paidLocal) || 0);
     const paidCount = groups.filter((g) => g.tipPaid).length;
 
-    const curOptions = NK.DEFAULT_CURRENCIES.map((c) => `<option value="${c}" ${c === cur ? "selected" : ""}>${c}</option>`).join("");
+    const currencies = NK.store.getTourCurrencies(tour);
+    const curOptions = currencies.map((c) => `<option value="${esc(c)}" ${c === cur ? "selected" : ""}>${esc(c)}</option>`).join("");
+    const rates = NK.store.getEffectiveRates(tour);
+    const tipRate = cur === "VND" ? 1 : (Number(rates[cur]) || 0);
+    const vndSub = (amt) => (cur !== "VND" && tipRate > 0) ? `<div class="stat-sub">≈ ${fmtMoney(amt * tipRate, "VND")}</div>` : "";
 
     return `
       <!-- Tip Section -->
@@ -228,6 +232,7 @@
             <div class="input-group">
               <input type="number" class="input input-sm num" value="${Number(tc.ratePerPax) || 0}" data-action="update-tip-config" data-field="ratePerPax">
               <select class="select select-sm" style="width:84px;" data-action="update-tip-config" data-field="currency">${curOptions}</select>
+              <button type="button" class="btn btn-sm" data-action="open-currency-modal" title="Thêm loại tiền mới / sửa tỷ giá" aria-label="Thêm loại tiền">+ Tiền</button>
             </div>
           </div>
           <div class="field">
@@ -247,14 +252,17 @@
           <div class="stat-box">
             <div class="stat-label">Đã thu</div>
             <div class="stat-value pos">${fmtMoney(totalCollected, cur)}</div>
+            ${vndSub(totalCollected)}
           </div>
           <div class="stat-box">
             <div class="stat-label">Chưa thu</div>
             <div class="stat-value ${remainingCollect > 0 ? "neg" : ""}">${fmtMoney(remainingCollect, cur)}</div>
+            ${vndSub(remainingCollect)}
           </div>
           <div class="stat-box">
             <div class="stat-label">Còn của mình</div>
             <div class="stat-value">${fmtMoney(myShare, cur)}</div>
+            ${vndSub(myShare)}
           </div>
         </div>
 
@@ -288,7 +296,10 @@
       <section class="card">
         <div class="card-header">
           <h3 class="card-title">${icon("i-bookmark", "icon-sm")} Option Tour / Vé mua thêm</h3>
-          <button type="button" class="btn btn-xs btn-primary" data-action="open-add-option">${icon("i-plus", "icon-sm")} Thêm Option</button>
+          <div class="btn-row" style="gap:5px;">
+            <button type="button" class="btn btn-xs" data-action="open-currency-modal">+ Tiền / Tỷ giá</button>
+            <button type="button" class="btn btn-xs btn-primary" data-action="open-add-option">${icon("i-plus", "icon-sm")} Thêm Option</button>
+          </div>
         </div>
 
         ${(tour.options || []).length ? tour.options.map((opt) => {
@@ -314,7 +325,7 @@
               <div class="fold-body">
                 <div class="btn-row" style="justify-content:space-between;margin:8px 0;">
                   <div class="text-xs muted num">
-                    Bán: <strong>${fmtMoney(opt.sellPrice, opt.currency)}</strong> · Gốc: <strong>${fmtMoney(opt.costPrice, opt.currency)}</strong> · Đã thu: <strong>${fmtMoney(revenue, opt.currency)}</strong> · Chênh: <strong style="color:${diff >= 0 ? "var(--success)" : "var(--danger)"};">${fmtMoney(diff, opt.currency)}</strong>
+                    Bán: <strong>${fmtMoney(opt.sellPrice, opt.currency)}</strong> · Gốc: <strong>${fmtMoney(opt.costPrice, opt.currency)}</strong> · Đã thu: <strong>${fmtMoney(revenue, opt.currency)}</strong> · Chênh: <strong style="color:${diff >= 0 ? "var(--success)" : "var(--danger)"};">${fmtMoney(diff, opt.currency)}</strong>${opt.currency !== "VND" && rates[opt.currency] ? ` (≈ ${fmtMoney(diff * Number(rates[opt.currency]), "VND")})` : ""}
                   </div>
                   <button type="button" class="btn btn-xs btn-danger" data-action="delete-option" data-id="${esc(opt.id)}">Xóa</button>
                 </div>
@@ -373,8 +384,10 @@
     const pf = fin.primaryForeign;
     const hasSpeech = Boolean(global.SpeechRecognition || global.webkitSpeechRecognition);
 
+    const allCurrencies = store.getTourCurrencies(tour);
+    const foreignCurrencies = allCurrencies.filter((c) => c !== "VND");
     const dayOpts = tour.days.map((d, i) => `<option value="${i}" ${i === tour.activeDayIndex ? "selected" : ""}>Ngày ${i + 1}</option>`).join("");
-    const curOpts = NK.DEFAULT_CURRENCIES.map((c) => `<option value="${c}" ${c === pf ? "selected" : ""}>${c}</option>`).join("");
+    const curOpts = allCurrencies.map((c) => `<option value="${esc(c)}" ${c === pf ? "selected" : ""}>${esc(c)}</option>`).join("");
 
     // Filter expenses
     const expenses = (f.expenses || []).filter((e) => {
@@ -490,22 +503,23 @@
             </div>
 
             <div class="divider"></div>
-            <div class="fw-700 text-sm" style="margin-bottom:6px;">Tỷ giá quy đổi riêng cho tour này (sang VND)</div>
+            <div class="btn-row" style="justify-content:space-between;margin-bottom:6px;">
+              <div class="fw-700 text-sm">Tỷ giá quy đổi riêng cho tour này (sang VND)</div>
+              <button type="button" class="btn btn-xs btn-soft" data-action="open-currency-modal">${icon("i-plus", "icon-sm")} Thêm / Sửa loại tiền</button>
+            </div>
             <div class="grid-3">
               <div class="field">
                 <label>Ngoại tệ chính</label>
                 <select class="select select-sm" data-action="update-finance-field" data-field="primaryForeign">
-                  ${NK.DEFAULT_CURRENCIES.filter((c) => c !== "VND").map((c) => `<option value="${c}" ${c === pf ? "selected" : ""}>${c}</option>`).join("")}
+                  ${foreignCurrencies.map((c) => `<option value="${esc(c)}" ${c === pf ? "selected" : ""}>${esc(c)}</option>`).join("")}
                 </select>
               </div>
-              <div class="field">
-                <label>1 ${esc(pf)} = ? VND</label>
-                <input type="number" class="input input-sm num" value="${Number(fin.rates[pf]) || 0}" data-action="update-rate" data-cur="${esc(pf)}">
-              </div>
-              <div class="field">
-                <label>1 USD = ? VND</label>
-                <input type="number" class="input input-sm num" value="${Number(fin.rates.USD) || 0}" data-action="update-rate" data-cur="USD">
-              </div>
+              ${Array.from(new Set([pf, "USD", ...fin.bagCurrencies])).filter((c) => c !== "VND").map((c) => `
+                <div class="field">
+                  <label>1 ${esc(c)} = ? VND</label>
+                  <input type="number" step="any" class="input input-sm num" value="${Number(fin.rates[c]) || 0}" data-action="update-rate" data-cur="${esc(c)}">
+                </div>
+              `).join("")}
             </div>
           </div>
         </details>
@@ -540,6 +554,7 @@
               <div class="input-group">
                 <input type="number" step="any" id="exp-amount" name="amount" class="input input-sm num" placeholder="0" required>
                 <select id="exp-currency" name="currency" class="select select-sm" style="width:82px;">${curOpts}</select>
+                <button type="button" class="btn btn-sm" style="padding:0 9px;" data-action="open-currency-modal" title="Thêm loại tiền mới / sửa tỷ giá" aria-label="Thêm loại tiền">+</button>
               </div>
             </div>
             <div class="field">

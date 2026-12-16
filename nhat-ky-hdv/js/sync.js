@@ -331,6 +331,7 @@
       theme: local.theme || remote.theme || "light",
       templateUpdatedAt: lt >= rt ? lt : rt,
       checklistTemplate,
+      customRates: Object.assign({}, (remote && remote.customRates) || {}, (local && local.customRates) || {}),
       tours,
       places,
       trustedContacts,
