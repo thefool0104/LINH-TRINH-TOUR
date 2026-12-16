@@ -116,7 +116,7 @@
       isNew,
       dayIndex: dayIndex || 0,
       draft,
-      syncToKb: mode === "place" ? true : (draft.type !== "flight" && draft.type !== "transit"),
+      syncToKb: mode === "place" ? true : (draft.type !== "transit"),
       pendingPhotoCaption: ""
     };
     renderStopEditor();
@@ -156,7 +156,7 @@
     const missingHotel = type === "hotel" ? store.getMissingHotelPhotos(d) : [];
     const maps = singleMapLinks(d);
 
-    const allowedTypes = isPlace ? ["sight", "hotel", "meal", "rest"] : ["sight", "hotel", "meal", "rest", "flight", "transit"];
+    const allowedTypes = isPlace ? ["sight", "hotel", "meal", "rest", "flight"] : ["sight", "hotel", "meal", "rest", "flight", "transit"];
     const typeChips = allowedTypes.map((k) => {
       const m = NK.STOP_TYPES[k];
       return `<button type="button" class="chip ${type === k ? "selected" : ""}" data-action="ed-set-type" data-val="${k}">${icon(m.icon, "icon-sm")} ${esc(m.label)}</button>`;
@@ -434,8 +434,26 @@
         </div>
       `;
     } else if (type === "flight") {
+      const makerChips = NK.AIRCRAFT_MAKERS.map((opt) => `
+        <button type="button" class="chip ${d.aircraftMaker === opt ? "selected" : ""}" data-action="ed-set-val" data-field="aircraftMaker" data-val="${esc(d.aircraftMaker === opt ? "" : opt)}">${esc(opt)}</button>
+      `).join("");
+      const mealChips = NK.FLIGHT_MEAL_OPTIONS.map((opt) => `
+        <button type="button" class="chip ${d.mealType === opt ? "selected" : ""}" data-action="ed-set-val" data-field="mealType" data-val="${esc(d.mealType === opt ? "" : opt)}">${esc(opt)}</button>
+      `).join("");
+      const seatChips = NK.SEAT_COMFORT_OPTIONS.map((opt) => `
+        <button type="button" class="chip ${d.seatComfort === opt ? "selected" : ""}" data-action="ed-set-val" data-field="seatComfort" data-val="${esc(d.seatComfort === opt ? "" : opt)}">${esc(opt)}</button>
+      `).join("");
+      const svcChips = NK.FLIGHT_SERVICE_OPTIONS.map((opt) => {
+        const active = (d.flightServices || []).includes(opt);
+        return `<button type="button" class="chip ${active ? "selected" : ""}" data-action="ed-toggle-arr" data-field="flightServices" data-val="${esc(opt)}">${esc(opt)}</button>`;
+      }).join("");
+
       typeSpecificCore = `
-        <div class="grid-2">
+        <div class="grid-3">
+          <div class="field">
+            <label>Hãng bay</label>
+            <input type="text" class="input input-sm" data-df="airline" value="${esc(d.airline)}" placeholder="VD: Air China (CA)">
+          </div>
           <div class="field">
             <label>Số hiệu chuyến bay</label>
             <input type="text" class="input input-sm" data-df="flightNo" value="${esc(d.flightNo)}" placeholder="VD: CA884">
@@ -445,19 +463,52 @@
             <input type="text" class="input input-sm" data-df="terminal" value="${esc(d.terminal)}" placeholder="VD: T2 Quốc tế">
           </div>
         </div>
+        <div class="grid-2">
+          <div class="field">
+            <label>Hành lý ký gửi (kg / kiện / kích thước)</label>
+            <input type="text" class="input input-sm" data-df="baggageChecked" value="${esc(d.baggageChecked)}" placeholder="VD: 23 kg (1 kiện ≤ 158 cm)">
+          </div>
+          <div class="field">
+            <label>Hành lý xách tay (kg / kiện)</label>
+            <input type="text" class="input input-sm" data-df="baggageCarry" value="${esc(d.baggageCarry)}" placeholder="VD: 5 kg (1 kiện)">
+          </div>
+        </div>
+        ${d.baggage && !d.baggageChecked && !d.baggageCarry ? `<div class="text-xs muted" style="margin:-6px 0 10px;">Ghi chú hành lý cũ: ${esc(d.baggage)}</div>` : ""}
+        <div class="grid-2">
+          <div class="field">
+            <label>Loại máy bay</label>
+            <div class="chip-group" style="margin-bottom:6px;">${makerChips}</div>
+            <input type="text" class="input input-sm" data-df="aircraftModel" value="${esc(d.aircraftModel)}" placeholder="Đời máy bay (VD: A321, B787-9, A350...)">
+          </div>
+          <div class="field">
+            <label>Chỗ ngồi &amp; độ rộng thoải mái</label>
+            <div class="chip-group" style="margin-bottom:6px;">${seatChips}</div>
+            <input type="text" class="input input-sm" data-df="seatNote" value="${esc(d.seatNote)}" placeholder="VD: Sơ đồ 3-3, hàng thoát hiểm rộng...">
+          </div>
+        </div>
         <div class="field">
+          <label>Suất ăn trên máy bay</label>
+          <div class="chip-group" style="margin-bottom:6px;">${mealChips}</div>
+          <input type="text" class="input input-sm" data-df="mealNote" value="${esc(d.mealNote)}" placeholder="VD: Cơm gà/mì bò nóng, có bánh mì, dễ ăn hay không...">
+        </div>
+        <div class="field">
+          <label>Phục vụ trên bay gồm những gì?</label>
+          <div class="chip-group" style="margin-bottom:6px;">${svcChips}</div>
+          <input type="text" class="input input-sm" data-df="flightServiceNote" value="${esc(d.flightServiceNote)}" placeholder="Thái độ tiếp viên, dịch vụ bổ sung...">
+        </div>
+        <div class="field">
+          <label>Ưu đãi hạng Thương gia / Thẻ thành viên</label>
+          <textarea class="textarea" style="min-height:60px;" data-df="businessPerks" placeholder="Phòng chờ Lotus/VIP, ký gửi thêm, ưu tiên check-in/lên máy bay, nâng hạng...">${esc(d.businessPerks)}</textarea>
+        </div>
+      `;
+      typeSpecificMore = `
+        <div class="field" style="margin-top:8px;">
           <label>Giấy tờ cần mang</label>
           <div class="chip-group">${docChips}</div>
         </div>
-        <div class="grid-2">
-          <div class="field">
-            <label>Định mức hành lý</label>
-            <input type="text" class="input input-sm" data-df="baggage" value="${esc(d.baggage)}" placeholder="VD: Ký gửi 23kg · Xách tay 5kg">
-          </div>
-          <div class="field">
-            <label>Vị trí hoàn thuế (Tax Refund)</label>
-            <input type="text" class="input input-sm" data-df="taxRefund" value="${esc(d.taxRefund)}">
-          </div>
+        <div class="field">
+          <label>Vị trí hoàn thuế (Tax Refund)</label>
+          <input type="text" class="input input-sm" data-df="taxRefund" value="${esc(d.taxRefund)}">
         </div>
         <div class="field">
           <label>Tóm tắt / Quầy check-in / Điểm hẹn</label>
@@ -466,6 +517,10 @@
         <div class="field">
           <label>Lưu ý an ninh / Hải quan</label>
           <textarea class="textarea" style="min-height:60px;" data-df="rules">${esc(d.rules)}</textarea>
+        </div>
+        <div class="field">
+          <label>Ghi chú cá nhân khác</label>
+          <textarea class="textarea" style="min-height:60px;" data-df="notes">${esc(d.notes)}</textarea>
         </div>
       `;
     } else if (type === "transit") {
@@ -491,7 +546,7 @@
       `;
     }
 
-    const ratingBlock = ["sight", "hotel", "meal", "rest"].includes(type) ? `
+    const ratingBlock = ["sight", "hotel", "meal", "rest", "flight"].includes(type) ? `
       <div class="grid-2" style="margin-top:8px;">
         <div class="field">
           <label>Chấm điểm cá nhân</label>
@@ -596,7 +651,7 @@
               </details>
             ` : gpsBlock}
 
-            ${!isPlace && ["sight", "hotel", "meal", "rest"].includes(type) ? `
+            ${!isPlace && ["sight", "hotel", "meal", "rest", "flight"].includes(type) ? `
               <div class="field" style="margin-top:12px;">
                 <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
                   <input type="checkbox" id="df-sync-kb" ${editorCtx.syncToKb ? "checked" : ""} style="width:17px;height:17px;accent-color:var(--primary);">
@@ -958,22 +1013,72 @@
     const o = tour.flightOut || {};
     const b = tour.flightBack || {};
     const { esc, icon } = NK.h;
-    const block = (p, label, f) => `
-      <div class="fw-700 text-sm" style="margin-bottom:6px;">${label}</div>
-      <div class="grid-3">
-        <div class="field"><label>Số hiệu bay</label><input type="text" name="${p}_flightNo" class="input input-sm" value="${esc(f.flightNo || "")}"></div>
-        <div class="field"><label>Nhà ga (T1/T2)</label><input type="text" name="${p}_terminal" class="input input-sm" value="${esc(f.terminal || "")}"></div>
-        <div class="field"><label>Giờ bay / hạ cánh</label><input type="text" name="${p}_time" class="input input-sm" value="${esc(f.time || "")}"></div>
-      </div>
-      <div class="grid-2">
-        <div class="field"><label>Quầy check-in / Cổng đón xe</label><input type="text" name="${p}_gatePickup" class="input input-sm" value="${esc(f.gatePickup || "")}"></div>
-        <div class="field"><label>Hành lý (ký gửi/xách tay)</label><input type="text" name="${p}_baggage" class="input input-sm" value="${esc(f.baggage || "")}"></div>
-      </div>
-      <div class="grid-2">
-        <div class="field"><label>Hoàn thuế (Tax Refund)</label><input type="text" name="${p}_taxRefund" class="input input-sm" value="${esc(f.taxRefund || "")}"></div>
-        <div class="field"><label>Lưu ý khác</label><input type="text" name="${p}_note" class="input input-sm" value="${esc(f.note || "")}"></div>
-      </div>
-    `;
+    const block = (p, label, f) => {
+      const svcs = Array.isArray(f.flightServices) ? f.flightServices : [];
+      return `
+        <div class="fw-700 text-sm" style="margin-bottom:6px;">${label}</div>
+        <div class="grid-3">
+          <div class="field"><label>Hãng bay</label><input type="text" name="${p}_airline" class="input input-sm" value="${esc(f.airline || "")}" placeholder="Air China (CA)"></div>
+          <div class="field"><label>Số hiệu bay</label><input type="text" name="${p}_flightNo" class="input input-sm" value="${esc(f.flightNo || "")}"></div>
+          <div class="field"><label>Giờ bay / hạ cánh</label><input type="text" name="${p}_time" class="input input-sm" value="${esc(f.time || "")}"></div>
+        </div>
+        <div class="grid-3">
+          <div class="field"><label>Nhà ga (T1/T2)</label><input type="text" name="${p}_terminal" class="input input-sm" value="${esc(f.terminal || "")}"></div>
+          <div class="field"><label>Hành lý ký gửi</label><input type="text" name="${p}_baggageChecked" class="input input-sm" value="${esc(f.baggageChecked || "")}" placeholder="23 kg (1 kiện)"></div>
+          <div class="field"><label>Hành lý xách tay</label><input type="text" name="${p}_baggageCarry" class="input input-sm" value="${esc(f.baggageCarry || "")}" placeholder="5 kg (1 kiện)"></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>Quầy check-in / Cổng đón xe</label><input type="text" name="${p}_gatePickup" class="input input-sm" value="${esc(f.gatePickup || "")}"></div>
+          <div class="field">
+            <label>Loại máy bay (Boeing / Airbus &amp; đời)</label>
+            <div class="input-group">
+              <select name="${p}_aircraftMaker" class="select select-sm" style="width:105px;">
+                <option value="">--</option>
+                ${NK.AIRCRAFT_MAKERS.map((m) => `<option value="${esc(m)}" ${f.aircraftMaker === m ? "selected" : ""}>${esc(m)}</option>`).join("")}
+              </select>
+              <input type="text" name="${p}_aircraftModel" class="input input-sm" value="${esc(f.aircraftModel || "")}" placeholder="A321, B787...">
+            </div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label>Suất ăn trên máy bay</label>
+            <div class="input-group">
+              <select name="${p}_mealType" class="select select-sm" style="width:118px;">
+                <option value="">--</option>
+                ${NK.FLIGHT_MEAL_OPTIONS.map((m) => `<option value="${esc(m)}" ${f.mealType === m ? "selected" : ""}>${esc(m)}</option>`).join("")}
+              </select>
+              <input type="text" name="${p}_mealNote" class="input input-sm" value="${esc(f.mealNote || "")}" placeholder="Ghi chú món ăn...">
+            </div>
+          </div>
+          <div class="field">
+            <label>Chỗ ngồi &amp; độ rộng</label>
+            <div class="input-group">
+              <select name="${p}_seatComfort" class="select select-sm" style="width:118px;">
+                <option value="">--</option>
+                ${NK.SEAT_COMFORT_OPTIONS.map((m) => `<option value="${esc(m)}" ${f.seatComfort === m ? "selected" : ""}>${esc(m)}</option>`).join("")}
+              </select>
+              <input type="text" name="${p}_seatNote" class="input input-sm" value="${esc(f.seatNote || "")}" placeholder="VD: 3-3, rộng/chật...">
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <label>Phục vụ trên bay</label>
+          <div class="chip-group" style="margin-bottom:5px;">
+            ${NK.FLIGHT_SERVICE_OPTIONS.map((s) => `
+              <label style="display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:500;padding:4px 9px;border:1px solid var(--border-strong);border-radius:999px;cursor:pointer;margin:0;">
+                <input type="checkbox" name="${p}_flightServices" value="${esc(s)}" ${svcs.includes(s) ? "checked" : ""}> ${esc(s)}
+              </label>
+            `).join("")}
+          </div>
+          <input type="text" name="${p}_flightServiceNote" class="input input-sm" value="${esc(f.flightServiceNote || "")}" placeholder="Ghi chú phục vụ / tiếp viên...">
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>Ưu đãi Thương gia / Thẻ thành viên</label><input type="text" name="${p}_businessPerks" class="input input-sm" value="${esc(f.businessPerks || "")}" placeholder="Phòng chờ, thêm kg, ưu tiên..."></div>
+          <div class="field"><label>Hoàn thuế / Lưu ý khác</label><input type="text" name="${p}_note" class="input input-sm" value="${esc(f.note || "")}"></div>
+        </div>
+      `;
+    };
     modalRoot().innerHTML = `
       <div class="modal-backdrop" data-action="close-modal">
         <div class="modal-panel modal-lg" data-stop-propagation="1">
@@ -1189,7 +1294,7 @@
     const hits = [];
 
     for (const p of (state.places || [])) {
-      const blob = [p.title, p.localName, p.city, p.address, p.summary, p.notes, p.wcNote, p.hotelGuestNotes, p.pros, p.cons, (p.tags || []).join(" ")].join(" ").toLowerCase();
+      const blob = [p.title, p.localName, p.city, p.address, p.summary, p.notes, p.wcNote, p.hotelGuestNotes, p.pros, p.cons, p.airline, p.flightNo, p.aircraftMaker, p.aircraftModel, p.businessPerks, (p.tags || []).join(" ")].join(" ").toLowerCase();
       if (blob.includes(q)) {
         hits.push({ group: "Kho cá nhân", title: p.title, sub: [p.city, p.summary || p.pros || p.notes].filter(Boolean).join(" · "), action: `data-action="gs-open-place" data-id="${esc(p.id)}"` });
       }
@@ -1198,7 +1303,7 @@
     for (const t of (state.tours || [])) {
       t.days.forEach((d, di) => {
         d.stops.forEach((s) => {
-          const blob = [s.title, s.localName, s.summary, s.notes, s.rules, s.wcNote, s.hotelGuestNotes, (s.docs || []).join(" ")].join(" ").toLowerCase();
+          const blob = [s.title, s.localName, s.summary, s.notes, s.rules, s.wcNote, s.hotelGuestNotes, s.airline, s.flightNo, s.aircraftMaker, s.aircraftModel, s.businessPerks, (s.docs || []).join(" ")].join(" ").toLowerCase();
           if (blob.includes(q)) {
             hits.push({ group: `Lịch trình · ${t.title}`, title: s.title, sub: `${d.title}${s.notes ? " · " + s.notes : ""}`, action: `data-action="gs-open-stop" data-tour="${esc(t.id)}" data-day="${di}" data-stop="${esc(s.id)}"` });
           }

@@ -46,6 +46,21 @@
     "Nhiều dốc / bậc thang"
   ];
 
+  const AIRCRAFT_MAKERS = ["Boeing", "Airbus", "Khác"];
+
+  const FLIGHT_MEAL_OPTIONS = ["Không có", "Ăn nhẹ", "Ăn nóng", "Mua thêm"];
+
+  const SEAT_COMFORT_OPTIONS = ["Rộng rãi", "Vừa phải", "Hơi chật"];
+
+  const FLIGHT_SERVICE_OPTIONS = [
+    "Chăn gối",
+    "Nước & đồ uống",
+    "Màn hình giải trí",
+    "Cổng sạc USB",
+    "Wi-Fi",
+    "Suất ăn đặc biệt"
+  ];
+
   const HOTEL_PHOTO_CHECKS = [
     "Mặt tiền / Cửa khách sạn",
     "Biển tên khách sạn",
@@ -465,9 +480,21 @@
       tasteSpeed: "",
       parkingStaff: "",
       // Flight specific
+      airline: "",
       flightNo: "",
       terminal: "",
+      aircraftMaker: "",
+      aircraftModel: "",
       baggage: "",
+      baggageChecked: "",
+      baggageCarry: "",
+      mealType: "",
+      mealNote: "",
+      seatComfort: "",
+      seatNote: "",
+      flightServices: [],
+      flightServiceNote: "",
+      businessPerks: "",
       taxRefund: "",
       // Transit specific
       distance: "",
@@ -609,9 +636,21 @@
           tags,
           distance: it.distance || "",
           duration: it.duration || "",
+          airline: it.airline || "",
           flightNo: it.flightNo || (flightMatch ? flightMatch[1] : ""),
           terminal: it.terminal || "",
+          aircraftMaker: it.aircraftMaker || "",
+          aircraftModel: it.aircraftModel || "",
           baggage: it.baggage || "",
+          baggageChecked: it.baggageChecked || "",
+          baggageCarry: it.baggageCarry || "",
+          mealType: it.mealType || "",
+          mealNote: it.mealNote || "",
+          seatComfort: it.seatComfort || "",
+          seatNote: it.seatNote || "",
+          flightServices: Array.isArray(it.flightServices) ? it.flightServices.slice() : [],
+          flightServiceNote: it.flightServiceNote || "",
+          businessPerks: it.businessPerks || "",
           taxRefund: it.taxRefund || "",
           hotelGuestNotes: type === "hotel" ? (it.hotelGuestNotes || it.summary || "") : "",
           distanceCenter: it.distanceCenter || "",
@@ -663,20 +702,44 @@
       extraPreChecklist: Array.isArray(data.checklist) ? data.checklist : null,
       quickNotes: Array.isArray(data.quickNotes) ? data.quickNotes : null,
       flightOut: data.flightOut || (outF ? {
+        airline: outF.airline || "",
         flightNo: outF.flightNo || outF.title,
         terminal: outF.terminal || "",
         time: outF.time || "",
         gatePickup: data.groupNote || "",
+        aircraftMaker: outF.aircraftMaker || "",
+        aircraftModel: outF.aircraftModel || "",
         baggage: outF.baggage || "",
+        baggageChecked: outF.baggageChecked || "",
+        baggageCarry: outF.baggageCarry || "",
+        mealType: outF.mealType || "",
+        mealNote: outF.mealNote || "",
+        seatComfort: outF.seatComfort || "",
+        seatNote: outF.seatNote || "",
+        flightServices: Array.isArray(outF.flightServices) ? outF.flightServices.slice() : [],
+        flightServiceNote: outF.flightServiceNote || "",
+        businessPerks: outF.businessPerks || "",
         taxRefund: outF.taxRefund || "",
         note: outF.rules || ""
       } : null),
       flightBack: data.flightBack || (retF ? {
+        airline: retF.airline || "",
         flightNo: retF.flightNo || retF.title,
         terminal: retF.terminal || "",
         time: retF.time || "",
         gatePickup: "",
+        aircraftMaker: retF.aircraftMaker || "",
+        aircraftModel: retF.aircraftModel || "",
         baggage: retF.baggage || "",
+        baggageChecked: retF.baggageChecked || "",
+        baggageCarry: retF.baggageCarry || "",
+        mealType: retF.mealType || "",
+        mealNote: retF.mealNote || "",
+        seatComfort: retF.seatComfort || "",
+        seatNote: retF.seatNote || "",
+        flightServices: Array.isArray(retF.flightServices) ? retF.flightServices.slice() : [],
+        flightServiceNote: retF.flightServiceNote || "",
+        businessPerks: retF.businessPerks || "",
         taxRefund: retF.taxRefund || "",
         note: retF.rules || ""
       } : null)
@@ -740,6 +803,10 @@
   NK.DOC_OPTIONS = DOC_OPTIONS;
   NK.WC_OPTIONS = WC_OPTIONS;
   NK.WALK_OPTIONS = WALK_OPTIONS;
+  NK.AIRCRAFT_MAKERS = AIRCRAFT_MAKERS;
+  NK.FLIGHT_MEAL_OPTIONS = FLIGHT_MEAL_OPTIONS;
+  NK.SEAT_COMFORT_OPTIONS = SEAT_COMFORT_OPTIONS;
+  NK.FLIGHT_SERVICE_OPTIONS = FLIGHT_SERVICE_OPTIONS;
   NK.HOTEL_PHOTO_CHECKS = HOTEL_PHOTO_CHECKS;
   NK.DEFAULT_CURRENCIES = DEFAULT_CURRENCIES;
   NK.CURRENCY_LABELS = CURRENCY_LABELS;

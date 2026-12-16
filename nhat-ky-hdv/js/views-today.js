@@ -45,7 +45,7 @@
     const tm = NK.STOP_TYPES[stop.type] || NK.STOP_TYPES.sight;
     const st = NK.STOP_STATUSES[stop.status] || NK.STOP_STATUSES.pending;
     const missingHotel = stop.type === "hotel" && stop.status !== "moved" ? store.getMissingHotelPhotos(stop) : [];
-    const kbMatch = stop.type !== "flight" ? store.findMatchingPlace(stop) : null;
+    const kbMatch = stop.type !== "transit" ? store.findMatchingPlace(stop) : null;
     const photoCount = (stop.photos || []).length;
     const hasNotes = Boolean(stop.notes || stop.wcNote || stop.pros || stop.cons || stop.tasteSpeed || stop.hotelGuestNotes);
 
@@ -60,6 +60,19 @@
       : stop.preference === "avoid"
         ? `<span class="badge badge-danger">Cần né</span>`
         : "";
+
+    const flightBadges = stop.type === "flight" ? (() => {
+      const b = [];
+      if (stop.airline) b.push(`<span class="badge">${esc(stop.airline)}</span>`);
+      const ac = [stop.aircraftMaker, stop.aircraftModel].filter(Boolean).join(" ");
+      if (ac) b.push(`<span class="badge">${esc(ac)}</span>`);
+      if (stop.baggageChecked || stop.baggageCarry) {
+        b.push(`<span class="badge">${esc([stop.baggageChecked ? `KG: ${stop.baggageChecked}` : "", stop.baggageCarry ? `XT: ${stop.baggageCarry}` : ""].filter(Boolean).join(" · "))}</span>`);
+      }
+      if (stop.mealType) b.push(`<span class="badge">${esc(stop.mealType === "Không có" ? "Không suất ăn" : stop.mealType)}</span>`);
+      if (stop.seatComfort) b.push(`<span class="badge">${esc(stop.seatComfort)}</span>`);
+      return b.join("");
+    })() : "";
 
     const actualStr = stop.actualStartTime
       ? `Thực tế ${esc(stop.actualStartTime)}${stop.actualEndTime ? "–" + esc(stop.actualEndTime) : ""}`
@@ -97,6 +110,7 @@
 
         <div class="stop-badges">
           ${docBadges}
+          ${flightBadges}
           ${stop.isPlanB ? `<span class="badge badge-warn">Dự phòng (Plan B)</span>` : ""}
           ${(stop.tags || []).includes("Shopping bắt buộc") ? `<span class="badge badge-warn">Shopping bắt buộc</span>` : ""}
           ${stop.durationAvg ? `<span class="badge">${esc(stop.durationAvg)}</span>` : ""}
@@ -370,19 +384,31 @@
     }
 
     if (panel === "flights") {
-      const renderF = (label, f) => `
-        <div class="stat-box">
-          <div class="stat-label">${esc(label)}</div>
-          <div class="fw-700">${esc((f && f.flightNo) || "(chưa nhập)")} ${f && f.terminal ? `· ${esc(f.terminal)}` : ""}</div>
-          <div class="text-sm" style="margin-top:4px;display:flex;flex-direction:column;gap:2px;">
-            ${f && f.time ? `<div><strong>Giờ bay:</strong> ${esc(f.time)}</div>` : ""}
-            ${f && f.gatePickup ? `<div><strong>Cổng / Đón xe:</strong> ${esc(f.gatePickup)}</div>` : ""}
-            ${f && f.baggage ? `<div><strong>Hành lý:</strong> ${esc(f.baggage)}</div>` : ""}
-            ${f && f.taxRefund ? `<div><strong>Hoàn thuế:</strong> ${esc(f.taxRefund)}</div>` : ""}
-            ${f && f.note ? `<div class="muted">${esc(f.note)}</div>` : ""}
+      const renderF = (label, f) => {
+        const ac = f ? [f.aircraftMaker, f.aircraftModel].filter(Boolean).join(" ") : "";
+        const bag = f && (f.baggageChecked || f.baggageCarry)
+          ? [f.baggageChecked ? `Ký gửi ${f.baggageChecked}` : "", f.baggageCarry ? `Xách tay ${f.baggageCarry}` : ""].filter(Boolean).join(" · ")
+          : (f && f.baggage) || "";
+        const svcs = f && Array.isArray(f.flightServices) ? f.flightServices : [];
+        return `
+          <div class="stat-box">
+            <div class="stat-label">${esc(label)}</div>
+            <div class="fw-700">${esc((f && f.flightNo) || "(chưa nhập)")} ${f && f.terminal ? `· ${esc(f.terminal)}` : ""}</div>
+            <div class="text-sm" style="margin-top:4px;display:flex;flex-direction:column;gap:2px;">
+              ${f && (f.airline || ac) ? `<div><strong>Hãng / Máy bay:</strong> ${esc([f.airline, ac].filter(Boolean).join(" · "))}</div>` : ""}
+              ${f && f.time ? `<div><strong>Giờ bay:</strong> ${esc(f.time)}</div>` : ""}
+              ${f && f.gatePickup ? `<div><strong>Cổng / Đón xe:</strong> ${esc(f.gatePickup)}</div>` : ""}
+              ${bag ? `<div><strong>Hành lý:</strong> ${esc(bag)}</div>` : ""}
+              ${f && (f.mealType || f.mealNote) ? `<div><strong>Suất ăn:</strong> ${esc([f.mealType, f.mealNote].filter(Boolean).join(" — "))}</div>` : ""}
+              ${f && (f.seatComfort || f.seatNote) ? `<div><strong>Chỗ ngồi:</strong> ${esc([f.seatComfort, f.seatNote].filter(Boolean).join(" — "))}</div>` : ""}
+              ${(svcs.length || (f && f.flightServiceNote)) ? `<div><strong>Phục vụ:</strong> ${esc([...svcs, f && f.flightServiceNote].filter(Boolean).join(" — "))}</div>` : ""}
+              ${f && f.businessPerks ? `<div><strong>Ưu đãi Thương gia:</strong> ${esc(f.businessPerks)}</div>` : ""}
+              ${f && f.taxRefund ? `<div><strong>Hoàn thuế:</strong> ${esc(f.taxRefund)}</div>` : ""}
+              ${f && f.note ? `<div class="muted">${esc(f.note)}</div>` : ""}
+            </div>
           </div>
-        </div>
-      `;
+        `;
+      };
       return `
         <section class="card" style="margin-bottom:12px;">
           <div class="card-header">

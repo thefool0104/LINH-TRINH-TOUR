@@ -613,7 +613,7 @@
         modals.syncDraftFromForm();
         ctx.draft.type = el.getAttribute("data-val");
         if (ctx.mode === "stop") {
-          ctx.syncToKb = ["sight", "hotel", "meal", "rest"].includes(ctx.draft.type);
+          ctx.syncToKb = ctx.draft.type !== "transit";
         }
         modals.renderStopEditor();
         break;
@@ -1833,18 +1833,37 @@
       }
       case "save-flights-form": {
         if (!tour) return;
-        const readF = (p) => ({
-          flightNo: String(fd.get(`${p}_flightNo`) || "").trim(),
-          terminal: String(fd.get(`${p}_terminal`) || "").trim(),
-          time: String(fd.get(`${p}_time`) || "").trim(),
-          gatePickup: String(fd.get(`${p}_gatePickup`) || "").trim(),
-          baggage: String(fd.get(`${p}_baggage`) || "").trim(),
-          taxRefund: String(fd.get(`${p}_taxRefund`) || "").trim(),
-          note: String(fd.get(`${p}_note`) || "").trim()
-        });
+        const readF = (p, prev) => {
+          const checked = String(fd.get(`${p}_baggageChecked`) || "").trim();
+          const carry = String(fd.get(`${p}_baggageCarry`) || "").trim();
+          const combined = (checked || carry)
+            ? [checked ? `Ký gửi ${checked}` : "", carry ? `Xách tay ${carry}` : ""].filter(Boolean).join(" · ")
+            : ((prev && prev.baggage) || "");
+          return {
+            airline: String(fd.get(`${p}_airline`) || "").trim(),
+            flightNo: String(fd.get(`${p}_flightNo`) || "").trim(),
+            terminal: String(fd.get(`${p}_terminal`) || "").trim(),
+            time: String(fd.get(`${p}_time`) || "").trim(),
+            gatePickup: String(fd.get(`${p}_gatePickup`) || "").trim(),
+            aircraftMaker: String(fd.get(`${p}_aircraftMaker`) || "").trim(),
+            aircraftModel: String(fd.get(`${p}_aircraftModel`) || "").trim(),
+            baggage: combined,
+            baggageChecked: checked,
+            baggageCarry: carry,
+            mealType: String(fd.get(`${p}_mealType`) || "").trim(),
+            mealNote: String(fd.get(`${p}_mealNote`) || "").trim(),
+            seatComfort: String(fd.get(`${p}_seatComfort`) || "").trim(),
+            seatNote: String(fd.get(`${p}_seatNote`) || "").trim(),
+            flightServices: fd.getAll(`${p}_flightServices`).map(String),
+            flightServiceNote: String(fd.get(`${p}_flightServiceNote`) || "").trim(),
+            businessPerks: String(fd.get(`${p}_businessPerks`) || "").trim(),
+            taxRefund: (prev && prev.taxRefund) || "",
+            note: String(fd.get(`${p}_note`) || "").trim()
+          };
+        };
         store.mutate(() => {
-          tour.flightOut = readF("out");
-          tour.flightBack = readF("back");
+          tour.flightOut = readF("out", tour.flightOut);
+          tour.flightBack = readF("back", tour.flightBack);
         });
         NK.modals.closeModal();
         h.toast("Đã lưu thông tin chuyến bay.");

@@ -370,24 +370,48 @@
         hotelName: "",
         hotelPhone: ""
       }, (opts && opts.contacts) || {}),
-      flightOut: (opts && opts.flightOut) || {
+      flightOut: Object.assign({
+        airline: "",
         flightNo: "",
         terminal: "",
         time: "",
         gatePickup: "",
+        aircraftMaker: "",
+        aircraftModel: "",
         baggage: "",
+        baggageChecked: "",
+        baggageCarry: "",
+        mealType: "",
+        mealNote: "",
+        seatComfort: "",
+        seatNote: "",
+        flightServices: [],
+        flightServiceNote: "",
+        businessPerks: "",
         taxRefund: "",
         note: ""
-      },
-      flightBack: (opts && opts.flightBack) || {
+      }, (opts && opts.flightOut) || {}),
+      flightBack: Object.assign({
+        airline: "",
         flightNo: "",
         terminal: "",
         time: "",
         gatePickup: "",
+        aircraftMaker: "",
+        aircraftModel: "",
         baggage: "",
+        baggageChecked: "",
+        baggageCarry: "",
+        mealType: "",
+        mealNote: "",
+        seatComfort: "",
+        seatNote: "",
+        flightServices: [],
+        flightServiceNote: "",
+        businessPerks: "",
         taxRefund: "",
         note: ""
-      },
+      }, (opts && opts.flightBack) || {}),
       quickDocs: [], // [{ id, caption, createdAt }]
       checklists: {
         pre: mkTasks(basePre),

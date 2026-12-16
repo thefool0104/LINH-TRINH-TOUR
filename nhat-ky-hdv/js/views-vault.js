@@ -22,7 +22,7 @@
       if (ui.kbPrefFilter === "avoid" && p.preference !== "avoid") return false;
       if (ui.kbPrefFilter === "planb" && !p.isPlanB) return false;
       if (q) {
-        const blob = [p.title, p.localName, p.city, p.address, p.summary, p.notes, p.pros, p.cons, (p.tags || []).join(" "), (p.routes || []).join(" ")].join(" ").toLowerCase();
+        const blob = [p.title, p.localName, p.city, p.address, p.summary, p.notes, p.pros, p.cons, p.airline, p.flightNo, p.aircraftMaker, p.aircraftModel, p.mealType, p.businessPerks, (p.tags || []).join(" "), (p.routes || []).join(" ")].join(" ").toLowerCase();
         if (!blob.includes(q)) return false;
       }
       return true;
@@ -58,6 +58,13 @@
               ${p.distanceCenter ? `<div><strong>Cách TT:</strong> ${esc(p.distanceCenter)}</div>` : ""}
               ${p.pros ? `<div><strong style="color:var(--success);">Ưu:</strong> ${esc(p.pros)}</div>` : ""}
               ${p.cons ? `<div><strong style="color:var(--danger);">Khuyết:</strong> ${esc(p.cons)}</div>` : ""}
+            </div>
+          ` : p.type === "flight" ? `
+            <div class="text-xs" style="display:flex;flex-direction:column;gap:2px;">
+              ${(p.airline || p.aircraftMaker || p.aircraftModel) ? `<div><strong>Hãng / Máy bay:</strong> ${esc([p.airline, [p.aircraftMaker, p.aircraftModel].filter(Boolean).join(" ")].filter(Boolean).join(" · "))}</div>` : ""}
+              ${(p.baggageChecked || p.baggageCarry) ? `<div><strong>Hành lý:</strong> ${esc([p.baggageChecked ? `KG ${p.baggageChecked}` : "", p.baggageCarry ? `XT ${p.baggageCarry}` : ""].filter(Boolean).join(" · "))}</div>` : ""}
+              ${(p.mealType || p.seatComfort) ? `<div><strong>Trải nghiệm:</strong> ${esc([p.mealType ? `Ăn: ${p.mealType}` : "", p.seatComfort ? `Ghế: ${p.seatComfort}` : ""].filter(Boolean).join(" · "))}</div>` : ""}
+              ${p.businessPerks ? `<div><strong>Thương gia:</strong> ${esc(p.businessPerks)}</div>` : ""}
             </div>
           ` : `
             ${p.summary ? `<div class="text-xs muted" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${esc(p.summary)}</div>` : ""}
@@ -125,7 +132,8 @@
               ["sight", "Tham quan"],
               ["hotel", "Khách sạn"],
               ["meal", "Nhà hàng"],
-              ["rest", "Trạm dừng"]
+              ["rest", "Trạm dừng"],
+              ["flight", "Chuyến bay"]
             ].map(([k, lbl]) => `
               <button type="button" class="chip ${ui.kbTypeFilter === k ? "selected" : ""}" data-action="kb-type" data-val="${k}">${lbl}</button>
             `).join("")}
