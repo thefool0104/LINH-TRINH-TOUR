@@ -143,7 +143,7 @@
     "baggage", "baggageChecked", "baggageCarry", "mealType", "mealNote",
     "seatComfort", "seatNote", "flightServices", "flightServiceNote",
     "businessPerks", "taxRefund",
-    "rating", "preference", "tags", "gps"
+    "rating", "preference", "tags", "gps", "gpsPins"
   ];
 
   function findMatchingPlace(stop) {
@@ -566,6 +566,14 @@
 
     if (stop.seasonNote) lines.push(`Lưu ý theo mùa: ${stop.seasonNote}`);
     if (stop.notes) lines.push(`Ghi chú cá nhân: ${stop.notes}`);
+    const pins = NK.h.getStopPins(stop);
+    if (pins.length) {
+      lines.push("Vị trí đã ghim:");
+      for (const p of pins) {
+        const lk = NK.h.pinMapLinks(p.lat, p.lng, stop.localName || stop.title || p.label);
+        lines.push(`- ${p.label} (${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}): Google Maps ${lk.google} | Amap ${lk.amap}`);
+      }
+    }
     return lines.join("\n");
   }
 
@@ -718,6 +726,13 @@
         if (s.rules) lines.push(`  - Lưu ý / Cấm kỵ: ${s.rules}`);
         if (s.notes) lines.push(`  - Ghi chú cá nhân: ${s.notes}`);
         if (s.rating) lines.push(`  - Đánh giá: ${s.rating}/5${s.preference === "good" ? " (Nên quay lại)" : s.preference === "avoid" ? " (Cần né)" : ""}`);
+        const sPins = h.getStopPins(s);
+        if (sPins.length) {
+          lines.push(`  - Vị trí đã ghim: ${sPins.map((p) => {
+            const lk = h.pinMapLinks(p.lat, p.lng, s.localName || s.title || p.label);
+            return `${p.label} ([Google](${lk.google}) · [Amap](${lk.amap}))`;
+          }).join("; ")}`);
+        }
         if (s.photos && s.photos.length) {
           lines.push(`  - Ảnh đã chụp (${s.photos.length}): ${s.photos.map((p, i) => p.caption || `Ảnh ${i + 1}`).join(", ")}`);
         }
@@ -1035,6 +1050,14 @@
           ${s.parkingStaff ? `<div class="kv"><strong>Đỗ xe / HDV:</strong> ${esc(s.parkingStaff)}</div>` : ""}
           ${s.rules ? `<div class="kv"><strong>Lưu ý / Cấm kỵ:</strong> ${nl2br(s.rules)}</div>` : ""}
           ${s.notes ? `<div class="kv"><strong>Ghi chú cá nhân:</strong> ${nl2br(s.notes)}</div>` : ""}
+          ${(() => {
+            const sPins = h.getStopPins(s);
+            if (!sPins.length) return "";
+            return `<div class="kv"><strong>Vị trí đã ghim:</strong> ${sPins.map((p) => {
+              const lk = h.pinMapLinks(p.lat, p.lng, s.localName || s.title || p.label);
+              return `${esc(p.label)} (<a href="${esc(lk.google)}" target="_blank">Google</a> · <a href="${esc(lk.amap)}" target="_blank">Amap</a>)`;
+            }).join(" · ")}</div>`;
+          })()}
           ${renderPhotoStrip(s.photos)}
         </div>
       `;

@@ -5,7 +5,7 @@
   "use strict";
 
   const NK = (global.NK = global.NK || {});
-  const APP_VERSION = "v7";
+  const APP_VERSION = "v8";
 
   const STOP_TYPES = {
     sight: { label: "Tham quan", icon: "i-map-pin", badge: "badge-sight" },
@@ -66,6 +66,14 @@
     "Mặt tiền / Cửa khách sạn",
     "Biển tên khách sạn",
     "Sảnh / Lưu ý"
+  ];
+
+  const PIN_LABEL_OPTIONS = [
+    "Cổng vào",
+    "Chỗ xe đỗ",
+    "Điểm tập trung",
+    "Cửa khách sạn",
+    "Lối vào WC"
   ];
 
   const DEFAULT_CURRENCIES = ["VND", "RMB", "USD", "THB", "JPY", "KRW", "EUR"];
@@ -428,16 +436,90 @@
     });
   }
 
+  function getStopPins(stop) {
+    if (!stop) return [];
+    const list = Array.isArray(stop.gpsPins)
+      ? stop.gpsPins.filter((p) => p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)))
+          .map((p) => ({
+            id: p.id || uid("pin"),
+            label: String(p.label || "Vị trí đã ghim"),
+            lat: Number(p.lat),
+            lng: Number(p.lng),
+            savedAt: p.savedAt || ""
+          }))
+      : [];
+    if (!list.length && stop.gps && Number.isFinite(Number(stop.gps.lat)) && Number.isFinite(Number(stop.gps.lng))) {
+      list.push({
+        id: "__legacy_gps__",
+        label: String(stop.gps.label || "Vị trí đã ghim"),
+        lat: Number(stop.gps.lat),
+        lng: Number(stop.gps.lng),
+        savedAt: stop.gps.savedAt || "",
+        legacy: true
+      });
+    }
+    return list;
+  }
+
+  function pinMapLinks(lat, lng, label) {
+    const la = Number(lat);
+    const ln = Number(lng);
+    if (!Number.isFinite(la) || !Number.isFinite(ln)) {
+      return { google: "", googleDir: "", amap: "", amapDir: "" };
+    }
+    const name = encodeURIComponent(String(label || "Điểm ghim").trim() || "Điểm ghim");
+    return {
+      google: `https://www.google.com/maps/search/?api=1&query=${la},${ln}`,
+      googleDir: `https://www.google.com/maps/dir/?api=1&destination=${la},${ln}`,
+      // Amap expects longitude FIRST and coordinate=wgs84 to avoid the 300-500m China offset
+      amap: `https://uri.amap.com/marker?position=${ln},${la}&name=${name}&src=nhatkyhdv&coordinate=wgs84&callnative=1`,
+      amapDir: `https://uri.amap.com/navigation?to=${ln},${la},${name}&mode=car&policy=1&src=nhatkyhdv&coordinate=wgs84&callnative=1`
+    };
+  }
+
+  function parseCoordsOrMapLink(raw) {
+    const str = String(raw || "").trim();
+    if (!str) return null;
+    if (/^https?:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|surl\.amap\.com)\//i.test(str) && !/[-+]?\d+\.\d+\s*,\s*[-+]?\d+\.\d+/.test(str)) {
+      return { shortLink: true };
+    }
+    const ok = (lat, lng) => {
+      const la = Number(lat);
+      const ln = Number(lng);
+      if (!Number.isFinite(la) || !Number.isFinite(ln)) return null;
+      if (la < -90 || la > 90 || ln < -180 || ln > 180) return null;
+      return { lat: la, lng: ln };
+    };
+    // Amap position=lng,lat or location=lng,lat or to=lng,lat
+    let m = str.match(/[?&](?:position|location|to|from)=([-+]?\d+(?:\.\d+)?),([-+]?\d+(?:\.\d+)?)/i);
+    if (m) return ok(m[2], m[1]);
+    // Google Maps !3dLAT!4dLNG
+    m = str.match(/!3d([-+]?\d+(?:\.\d+)?)!4d([-+]?\d+(?:\.\d+)?)/i);
+    if (m) return ok(m[1], m[2]);
+    // Google Maps @LAT,LNG or ?q=LAT,LNG or query=LAT,LNG or ll=LAT,LNG or destination=LAT,LNG
+    m = str.match(/(?:@|[?&](?:q|query|ll|destination|center)=)([-+]?\d+(?:\.\d+)?)[,\s+]+([-+]?\d+(?:\.\d+)?)/i);
+    if (m) return ok(m[1], m[2]);
+    // Plain "lat, lng" or "lat lng"
+    m = str.match(/^\s*([-+]?\d+(?:\.\d+)?)\s*[,;\s]\s*([-+]?\d+(?:\.\d+)?)\s*$/);
+    if (m) return ok(m[1], m[2]);
+    return null;
+  }
+
   function buildRouteLinks(stops) {
     const realStops = (stops || []).filter(
-      (s) => s.type !== "transit" && s.status !== "moved" && (s.localName || s.localAddress || s.address || s.title)
+      (s) => s.type !== "transit" && s.status !== "moved" && (getStopPins(s).length || s.localName || s.localAddress || s.address || s.title)
     );
     if (!realStops.length) return { google: "", amap: "", count: 0 };
 
-    const gQueries = realStops.map((s) =>
-      s.gps && s.gps.lat ? `${s.gps.lat},${s.gps.lng}` : (s.localAddress || s.address || s.localName || s.title)
-    );
-    const aQueries = realStops.map((s) => s.localName || s.localAddress || s.title || s.address);
+    const gQueries = realStops.map((s) => {
+      const p = getStopPins(s)[0];
+      return p ? `${p.lat},${p.lng}` : (s.localAddress || s.address || s.localName || s.title);
+    });
+    const amapPoint = (s) => {
+      const p = getStopPins(s)[0];
+      const name = encodeURIComponent(s.localName || s.title || s.localAddress || "");
+      return p ? `${p.lng},${p.lat},${name}` : `,,${name}`;
+    };
 
     let google = "";
     if (gQueries.length === 1) {
@@ -447,26 +529,38 @@
     }
 
     let amap = "";
-    if (aQueries.length === 1) {
-      amap = "https://uri.amap.com/search?keyword=" + encodeURIComponent(aQueries[0]);
+    if (realStops.length === 1) {
+      const p = getStopPins(realStops[0])[0];
+      amap = p
+        ? pinMapLinks(p.lat, p.lng, realStops[0].localName || realStops[0].title).amap
+        : "https://uri.amap.com/search?keyword=" + encodeURIComponent(realStops[0].localName || realStops[0].localAddress || realStops[0].title || "") + "&callnative=1";
     } else {
-      const from = aQueries[0];
-      const to = aQueries[aQueries.length - 1];
-      const via = aQueries.length > 2 ? `&via=,,${encodeURIComponent(aQueries[1])}` : "";
-      amap = `https://uri.amap.com/navigation?from=,,${encodeURIComponent(from)}&to=,,${encodeURIComponent(to)}${via}&mode=car&callnative=1`;
+      const from = amapPoint(realStops[0]);
+      const to = amapPoint(realStops[realStops.length - 1]);
+      const via = realStops.length > 2 ? `&via=${amapPoint(realStops[1])}` : "";
+      amap = `https://uri.amap.com/navigation?from=${from}&to=${to}${via}&mode=car&policy=1&src=nhatkyhdv&coordinate=wgs84&callnative=1`;
     }
 
     return { google, amap, count: realStops.length };
   }
 
   function singleMapLinks(stop) {
-    const q = (stop.gps && stop.gps.lat)
-      ? `${stop.gps.lat},${stop.gps.lng}`
-      : (stop.localAddress || stop.address || stop.localName || stop.title || "");
-    const aq = stop.localName || stop.localAddress || stop.title || "";
+    const pins = getStopPins(stop);
+    if (pins.length) {
+      const p = pins[0];
+      const links = pinMapLinks(p.lat, p.lng, stop.localName || stop.title || p.label);
+      return Object.assign(links, { isPinned: true, pinLabel: p.label, pinCount: pins.length });
+    }
+    const q = (stop && (stop.localAddress || stop.address || stop.localName || stop.title)) || "";
+    const aq = (stop && (stop.localName || stop.localAddress || stop.title)) || "";
     return {
       google: q ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q) : "",
-      amap: aq ? "https://uri.amap.com/search?keyword=" + encodeURIComponent(aq) : ""
+      googleDir: q ? "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(q) : "",
+      amap: aq ? "https://uri.amap.com/search?keyword=" + encodeURIComponent(aq) + "&src=nhatkyhdv&callnative=1" : "",
+      amapDir: aq ? "https://uri.amap.com/navigation?to=,," + encodeURIComponent(aq) + "&mode=car&src=nhatkyhdv&callnative=1" : "",
+      isPinned: false,
+      pinLabel: "",
+      pinCount: 0
     };
   }
 
@@ -592,7 +686,8 @@
       preference: "", // "good" | "avoid" | ""
       tags: [],
       photos: [], // [{ id, caption, tag, createdAt }]
-      gps: null, // { lat, lng, label, savedAt }
+      gps: null, // { lat, lng, label, savedAt } (legacy primary pin)
+      gpsPins: [], // [{ id, label, lat, lng, savedAt }]
       placeId: null,
       updatedAt: new Date().toISOString()
     };
@@ -744,6 +839,8 @@
           distanceCenter: it.distanceCenter || "",
           pros: it.pros || "",
           cons: it.cons || "",
+          gps: it.gps || null,
+          gpsPins: Array.isArray(it.gpsPins) ? cloneDeep(it.gpsPins) : [],
           photos: [],
           status: "pending"
         }));
@@ -897,6 +994,7 @@
   NK.SEAT_COMFORT_OPTIONS = SEAT_COMFORT_OPTIONS;
   NK.FLIGHT_SERVICE_OPTIONS = FLIGHT_SERVICE_OPTIONS;
   NK.HOTEL_PHOTO_CHECKS = HOTEL_PHOTO_CHECKS;
+  NK.PIN_LABEL_OPTIONS = PIN_LABEL_OPTIONS;
   NK.DEFAULT_CURRENCIES = DEFAULT_CURRENCIES;
   NK.CURRENCY_LABELS = CURRENCY_LABELS;
 
@@ -924,6 +1022,9 @@
     parseNumber,
     parseSmartExpense,
     compressImage,
+    getStopPins,
+    pinMapLinks,
+    parseCoordsOrMapLink,
     buildRouteLinks,
     singleMapLinks,
     copyText,

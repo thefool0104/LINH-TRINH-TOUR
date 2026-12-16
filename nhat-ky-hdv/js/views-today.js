@@ -79,6 +79,7 @@
       : "";
 
     const tour = store.getActiveTour();
+    const maps = NK.h.singleMapLinks(stop);
     const dayOpts = tour ? tour.days.map((d, idx) =>
       `<option value="${idx}" ${idx === dayIndex ? "selected" : ""}>${esc(`Ngày ${idx + 1}`)}</option>`
     ).join("") : "";
@@ -120,18 +121,28 @@
           ${prefBadge}
           ${stop.rating ? `<span class="badge">${"★".repeat(stop.rating)}</span>` : ""}
           ${missingHotel.length ? `<span class="badge badge-warn">${icon("i-camera", "icon-sm")} Thiếu ${missingHotel.length} ảnh KS</span>` : ""}
+          ${maps.isPinned ? `<span class="badge badge-success">${icon("i-map-pin", "icon-sm")} Đã ghim${maps.pinCount > 1 ? ` (${maps.pinCount})` : ""}</span>` : ""}
           ${kbMatch && !stop.placeId ? `<span class="badge badge-primary">Có trong kho cũ</span>` : ""}
         </div>
 
         <div class="stop-footer">
           <div class="btn-row" style="gap:10px;">
             <span>${icon("i-camera", "icon-sm")} ${photoCount} ảnh</span>
-            ${hasNotes ? `<span>${icon("i-note", "icon-sm")} Có ghi chú</span>` : `<span class="muted">Chạm để ghi chú / chụp ảnh</span>`}
+            ${hasNotes ? `<span>${icon("i-note", "icon-sm")} Có ghi chú</span>` : `<span class="muted">Chạm để sửa</span>`}
           </div>
-          ${!reorderMode && stop.type === "hotel" && (stop.localName || stop.localAddress || stop.address) ? `
-            <button type="button" class="btn btn-xs btn-ghost" data-action="show-address-card" data-day="${dayIndex}" data-stop="${esc(stop.id)}">
-              ${icon("i-maximize", "icon-sm")} Thẻ địa chỉ
-            </button>
+          ${!reorderMode ? `
+            <div class="btn-row" style="gap:4px;">
+              <button type="button" class="btn btn-xs ${maps.isPinned ? "btn-success" : ""}" data-action="quick-pin-stop" data-day="${dayIndex}" data-stop="${esc(stop.id)}" title="Ghim nhanh tọa độ GPS nơi bạn đang đứng">
+                ${icon("i-map-pin", "icon-sm")} ${maps.isPinned ? "Ghim thêm" : "Ghim"}
+              </button>
+              ${maps.google ? `<a class="btn btn-xs ${maps.isPinned ? "btn-soft" : ""}" href="${esc(maps.google)}" target="_blank" rel="noopener" title="${maps.isPinned ? "Mở đúng tọa độ đã ghim trên Google Maps" : "Tìm điểm này trên Google Maps"}">Google</a>` : ""}
+              ${maps.amap ? `<a class="btn btn-xs ${maps.isPinned ? "btn-soft" : ""}" href="${esc(maps.amap)}" target="_blank" rel="noopener" title="${maps.isPinned ? "Mở đúng tọa độ đã ghim (WGS-84) trên Amap" : "Tìm điểm này trên Amap"}">Amap</a>` : ""}
+              ${stop.type === "hotel" && (stop.localName || stop.localAddress || stop.address) ? `
+                <button type="button" class="btn btn-xs btn-ghost" data-action="show-address-card" data-day="${dayIndex}" data-stop="${esc(stop.id)}" title="Hiện thẻ địa chỉ cỡ lớn">
+                  ${icon("i-maximize", "icon-sm")} Thẻ KS
+                </button>
+              ` : ""}
+            </div>
           ` : ""}
         </div>
 
@@ -596,8 +607,8 @@
       ${renderStopList(tour, dayIdx, ui.reorderMode)}
 
       <div style="margin-top:12px;">
-        <button type="button" class="btn btn-primary" style="width:100%;" data-action="open-add-stop" data-day="${dayIdx}">
-          ${icon("i-plus", "icon-sm")} Thêm điểm tham quan / Khách sạn / Nhà hàng / Trạm dừng
+        <button type="button" class="btn btn-primary" style="width:100%;white-space:normal;text-align:center;padding:8px 14px;" data-action="open-add-stop" data-day="${dayIdx}">
+          ${icon("i-plus", "icon-sm")} Thêm điểm mới (Tham quan / KS / Nhà hàng / Bay)
         </button>
       </div>
     `;

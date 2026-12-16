@@ -260,6 +260,7 @@
 
   /* ---------- Click Delegation ---------- */
   document.addEventListener("click", async (e) => {
+    if (e.target.closest("a[href]")) return;
     const el = e.target.closest("[data-action]");
     if (!el) return;
 
@@ -457,6 +458,51 @@
         const sId = el.getAttribute("data-stop");
         const stop = tour.days[dIdx] && tour.days[dIdx].stops.find((x) => x.id === sId);
         if (stop) modals.openAddressCard(stop);
+        break;
+      }
+
+      case "quick-pin-stop": {
+        if (!tour) return;
+        const dIdx = Number(el.getAttribute("data-day"));
+        const sId = el.getAttribute("data-stop");
+        const stop = tour.days[dIdx] && tour.days[dIdx].stops.find((x) => x.id === sId);
+        if (!stop) return;
+        if (!navigator.geolocation) {
+          h.toast("Thiết bị không hỗ trợ định vị GPS.");
+          return;
+        }
+        const defaultLabel = stop.type === "hotel" ? "Cửa khách sạn" : (h.getStopPins(stop).length ? `Vị trí ${h.getStopPins(stop).length + 1}` : "Vị trí ghim nhanh");
+        h.toast("Đang lấy tọa độ GPS...");
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const newPin = {
+              id: h.uid("pin"),
+              label: defaultLabel,
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+              savedAt: new Date().toISOString()
+            };
+            store.mutate(() => {
+              const existing = h.getStopPins(stop).map((p) => ({
+                id: p.legacy ? h.uid("pin") : p.id,
+                label: p.label,
+                lat: p.lat,
+                lng: p.lng,
+                savedAt: p.savedAt
+              }));
+              existing.push(newPin);
+              stop.gpsPins = existing;
+              stop.gps = existing[0];
+              stop.updatedAt = new Date().toISOString();
+              if (stop.type !== "transit") {
+                store.syncStopToPlace(stop, tour.route || tour.title);
+              }
+            });
+            h.toast(`Đã ghim "${stop.title}" (${newPin.lat.toFixed(5)}, ${newPin.lng.toFixed(5)})!`);
+          },
+          () => h.toast("Không lấy được GPS — hãy bật quyền vị trí cho trình duyệt."),
+          { enableHighAccuracy: true, timeout: 12000 }
+        );
         break;
       }
 
@@ -734,6 +780,11 @@
         modals.renderStopEditor();
         break;
       }
+      case "ed-pin-label-chip": {
+        const inp = document.getElementById("ed-pin-label");
+        if (inp) inp.value = el.getAttribute("data-val") || "";
+        break;
+      }
       case "ed-pin-gps": {
         const ctx = modals.getEditorCtx();
         if (!ctx) return;
@@ -741,28 +792,81 @@
           h.toast("Thiết bị không hỗ trợ định vị GPS.");
           return;
         }
+        const label = ((document.getElementById("ed-pin-label") || {}).value || "").trim() || "Vị trí đã ghim";
         h.toast("Đang lấy tọa độ GPS...");
         navigator.geolocation.getCurrentPosition(
           (pos) => {
             modals.syncDraftFromForm();
-            ctx.draft.gps = {
+            const existing = h.getStopPins(ctx.draft).map((p) => ({
+              id: p.legacy ? h.uid("pin") : p.id,
+              label: p.label,
+              lat: p.lat,
+              lng: p.lng,
+              savedAt: p.savedAt
+            }));
+            existing.push({
+              id: h.uid("pin"),
+              label,
               lat: pos.coords.latitude,
               lng: pos.coords.longitude,
               savedAt: new Date().toISOString()
-            };
+            });
+            ctx.draft.gpsPins = existing;
+            ctx.draft.gps = existing[0];
             modals.renderStopEditor();
-            h.toast("Đã lưu tọa độ vị trí hiện tại.");
+            h.toast(`Đã thêm ghim "${label}" (${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}).`);
           },
-          () => h.toast("Không lấy được GPS (hãy kiểm tra quyền vị trí)."),
-          { enableHighAccuracy: true, timeout: 10000 }
+          () => h.toast("Không lấy được GPS — hãy kiểm tra quyền vị trí."),
+          { enableHighAccuracy: true, timeout: 12000 }
         );
         break;
       }
-      case "ed-clear-gps": {
+      case "ed-pin-paste": {
+        const ctx = modals.getEditorCtx();
+        if (!ctx) return;
+        const raw = ((document.getElementById("ed-pin-paste") || {}).value || "").trim();
+        const label = ((document.getElementById("ed-pin-label") || {}).value || "").trim() || "Vị trí đã ghim";
+        const parsed = h.parseCoordsOrMapLink(raw);
+        if (!parsed) {
+          h.toast("Không nhận ra tọa độ. Hãy dán dạng 39.9163, 116.3972 hoặc link Google Maps/Amap có tọa độ.");
+          return;
+        }
+        if (parsed.shortLink) {
+          h.toast("Link rút gọn không chứa sẵn tọa độ — hãy mở link trên trình duyệt rồi copy link đầy đủ (có @...) hoặc tọa độ.", 4500);
+          return;
+        }
+        modals.syncDraftFromForm();
+        const existing = h.getStopPins(ctx.draft).map((p) => ({
+          id: p.legacy ? h.uid("pin") : p.id,
+          label: p.label,
+          lat: p.lat,
+          lng: p.lng,
+          savedAt: p.savedAt
+        }));
+        existing.push({
+          id: h.uid("pin"),
+          label,
+          lat: parsed.lat,
+          lng: parsed.lng,
+          savedAt: new Date().toISOString()
+        });
+        ctx.draft.gpsPins = existing;
+        ctx.draft.gps = existing[0];
+        modals.renderStopEditor();
+        h.toast(`Đã thêm ghim "${label}" (${parsed.lat.toFixed(5)}, ${parsed.lng.toFixed(5)}).`);
+        break;
+      }
+      case "ed-del-pin": {
         const ctx = modals.getEditorCtx();
         if (!ctx) return;
         modals.syncDraftFromForm();
-        ctx.draft.gps = null;
+        const pid = el.getAttribute("data-pin-id");
+        if (pid === "__legacy_gps__") {
+          ctx.draft.gps = null;
+        } else {
+          ctx.draft.gpsPins = (ctx.draft.gpsPins || []).filter((p) => p.id !== pid);
+          ctx.draft.gps = ctx.draft.gpsPins[0] || null;
+        }
         modals.renderStopEditor();
         break;
       }
@@ -2119,7 +2223,7 @@
 
     const statusNote = document.getElementById("storage-status-note");
     if (statusNote) {
-      const ver = NK.APP_VERSION || "v7";
+      const ver = NK.APP_VERSION || "v8";
       statusNote.innerHTML = NK.db.isUsingFallback()
         ? `Nhật ký HDV <strong>${ver}</strong> · localStorage.<br>Nên sao lưu .json thường xuyên.`
         : `Nhật ký HDV <strong>${ver}</strong> · Offline.<br>Hỗ trợ sao lưu .json &amp; .md.`;
@@ -2128,13 +2232,13 @@
     // Register Service Worker on http/https (skip silently on file://)
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
       const hadController = Boolean(navigator.serviceWorker.controller);
-      navigator.serviceWorker.register("./sw.js?v=7", { updateViaCache: "none" })
+      navigator.serviceWorker.register("./sw.js?v=8", { updateViaCache: "none" })
         .then((reg) => {
           if (navigator.onLine !== false) reg.update().catch(() => {});
         })
         .catch(() => {});
       navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (hadController) NK.h.toast(`Đã cập nhật bản mới (${NK.APP_VERSION || "v7"}). Tải lại nếu cần.`);
+        if (hadController) NK.h.toast(`Đã cập nhật bản mới (${NK.APP_VERSION || "v8"}). Tải lại nếu cần.`);
       });
     }
 

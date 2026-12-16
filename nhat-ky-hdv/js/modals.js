@@ -571,14 +571,53 @@
       </div>
     ` : "";
 
+    const pins = NK.h.getStopPins(d);
+    const defaultPinLabel = type === "hotel" ? "Cửa khách sạn" : "Cổng vào";
     const gpsBlock = type !== "transit" ? `
-      <div class="field" style="margin-top:8px;">
-        <label>Vị trí GPS (lưu chỗ đỗ xe / cổng tập trung)</label>
-        <div class="btn-row">
-          <button type="button" class="btn btn-xs" data-action="ed-pin-gps">${icon("i-map-pin", "icon-sm")} Lưu vị trí hiện tại</button>
-          ${maps.google ? `<a class="btn btn-xs" href="${esc(maps.google)}" target="_blank" rel="noopener">Mở Google Maps</a>` : ""}
-          ${maps.amap ? `<a class="btn btn-xs" href="${esc(maps.amap)}" target="_blank" rel="noopener">Mở Amap</a>` : ""}
-          ${d.gps && d.gps.lat ? `<span class="text-xs muted num">Đã ghim: ${d.gps.lat.toFixed(5)}, ${d.gps.lng.toFixed(5)}</span><button type="button" class="btn btn-xs btn-ghost muted" data-action="ed-clear-gps">Bỏ ghim</button>` : ""}
+      <div class="pin-box">
+        <div class="card-header" style="margin-bottom:6px;">
+          <span class="fw-700 text-sm">${icon("i-map-pin", "icon-sm")} Bản đồ &amp; Ghim vị trí (${pins.length})</span>
+          <div class="btn-row" style="gap:4px;">
+            ${maps.google ? `<a class="btn btn-xs ${maps.isPinned ? "btn-soft" : ""}" href="${esc(maps.google)}" target="_blank" rel="noopener">${maps.isPinned ? "Google (ghim)" : "Tìm Google"}</a>` : ""}
+            ${maps.amap ? `<a class="btn btn-xs ${maps.isPinned ? "btn-soft" : ""}" href="${esc(maps.amap)}" target="_blank" rel="noopener">${maps.isPinned ? "Amap (ghim)" : "Tìm Amap"}</a>` : ""}
+          </div>
+        </div>
+
+        <div class="chip-group" style="margin-bottom:6px;">
+          ${NK.PIN_LABEL_OPTIONS.map((lbl) => `
+            <button type="button" class="chip" style="padding:3px 9px;font-size:11.5px;" data-action="ed-pin-label-chip" data-val="${esc(lbl)}">${esc(lbl)}</button>
+          `).join("")}
+        </div>
+        <div class="input-group" style="margin-bottom:8px;">
+          <input type="text" id="ed-pin-label" class="input input-sm" value="${esc(defaultPinLabel)}" placeholder="Nhãn ghim (VD: Chỗ xe đỗ cổng sau)">
+          <button type="button" class="btn btn-sm btn-primary" data-action="ed-pin-gps">${icon("i-map-pin", "icon-sm")} Ghim vị trí đang đứng</button>
+        </div>
+
+        ${pins.length ? `
+          <div style="margin-bottom:8px;">
+            ${pins.map((p) => {
+              const lk = NK.h.pinMapLinks(p.lat, p.lng, `${d.localName || d.title || ""} - ${p.label}`.replace(/^\s*-\s*/, ""));
+              return `
+                <div class="pin-row">
+                  <div style="min-width:0;">
+                    <div class="fw-600 text-sm">${esc(p.label)}</div>
+                    <div class="text-xs muted num">${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}</div>
+                  </div>
+                  <div class="btn-row" style="gap:4px;">
+                    <a class="btn btn-xs btn-soft" href="${esc(lk.google)}" target="_blank" rel="noopener">Google</a>
+                    <a class="btn btn-xs btn-soft" href="${esc(lk.amap)}" target="_blank" rel="noopener">Amap</a>
+                    <a class="btn btn-xs" href="${esc(lk.amapDir)}" target="_blank" rel="noopener" title="Chỉ đường bằng Amap (xe ô tô)">Dẫn đường</a>
+                    <button type="button" class="btn btn-xs btn-ghost muted" data-action="ed-del-pin" data-pin-id="${esc(p.id)}" title="Xóa ghim">×</button>
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        ` : `<div class="text-xs muted" style="margin-bottom:8px;">Chưa có ghim GPS nào. Khi tới nơi bấm <strong>Ghim vị trí đang đứng</strong> (hỗ trợ chuẩn <code>wgs84</code> cho Amap để không lệch tọa độ ở Trung Quốc).</div>`}
+
+        <div class="input-group">
+          <input type="text" id="ed-pin-paste" class="input input-sm" placeholder="Hoặc dán tọa độ (39.9163, 116.3972) / link Google Maps, Amap...">
+          <button type="button" class="btn btn-sm" data-action="ed-pin-paste">Thêm ghim</button>
         </div>
       </div>
     ` : "";
@@ -639,17 +678,17 @@
             ${statusBar}
             ${typeSpecificCore}
             ${photoSection}
+            ${gpsBlock}
 
             ${typeSpecificMore || ratingBlock ? `
               <details class="fold">
-                <summary>Thông tin chi tiết hơn (đánh giá, vị trí, thủ tục, tags...)</summary>
+                <summary>Thông tin chi tiết hơn (đánh giá, thủ tục, tags...)</summary>
                 <div class="fold-body">
                   ${typeSpecificMore}
                   ${ratingBlock}
-                  ${gpsBlock}
                 </div>
               </details>
-            ` : gpsBlock}
+            ` : ""}
 
             ${!isPlace && ["sight", "hotel", "meal", "rest", "flight"].includes(type) ? `
               <div class="field" style="margin-top:12px;">

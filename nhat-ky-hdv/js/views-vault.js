@@ -31,6 +31,7 @@
     const renderPlaceCard = (p) => {
       const tm = NK.STOP_TYPES[p.type] || NK.STOP_TYPES.sight;
       const stale = isStale(p.updatedAt, 120);
+      const maps = NK.h.singleMapLinks(p);
       return `
         <article class="compare-card" style="border-left:3.5px solid var(--type-${esc(p.type)});">
           <div class="stop-top">
@@ -73,9 +74,14 @@
           `}
 
           <div class="btn-row" style="justify-content:space-between;margin-top:4px;font-size:11.5px;color:var(--text-muted);">
-            <span>${icon("i-camera", "icon-sm")} ${(p.photos || []).length} ảnh</span>
+            <div class="btn-row" style="gap:5px;">
+              <span>${icon("i-camera", "icon-sm")} ${(p.photos || []).length}</span>
+              ${maps.isPinned ? `<span class="badge badge-success" style="font-size:10.5px;padding:1px 6px;">${icon("i-map-pin", "icon-sm")} ${maps.pinCount} ghim</span>` : ""}
+              ${maps.google ? `<a class="btn btn-xs" href="${esc(maps.google)}" target="_blank" rel="noopener">Google</a>` : ""}
+              ${maps.amap ? `<a class="btn btn-xs" href="${esc(maps.amap)}" target="_blank" rel="noopener">Amap</a>` : ""}
+            </div>
             <span class="${stale ? "fw-600" : ""}" style="${stale ? "color:var(--warn);" : ""}">
-              ${stale ? "⚠ " : ""}Cập nhật ${esc(relativeTime(p.updatedAt))}
+              ${stale ? "⚠ " : ""}${esc(relativeTime(p.updatedAt))}
             </span>
           </div>
         </article>
@@ -441,7 +447,7 @@
         <div class="divider"></div>
         <div class="btn-row" style="justify-content:space-between;">
           <div class="btn-row" style="gap:6px;">
-            <span class="badge badge-primary">Phiên bản ${esc(NK.APP_VERSION || "v7")}</span>
+            <span class="badge badge-primary">Phiên bản ${esc(NK.APP_VERSION || "v8")}</span>
             <button type="button" class="btn btn-xs" data-action="app-force-update">${icon("i-refresh", "icon-sm")} Cập nhật bản mới nhất</button>
           </div>
           <div class="btn-row" style="gap:6px;">
