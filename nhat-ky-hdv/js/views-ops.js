@@ -21,7 +21,7 @@
     const pct = list.length ? Math.round((done / list.length) * 100) : 0;
 
     return `
-      <section class="card">
+      <section class="card" id="checklist-stage-${esc(key)}">
         <div class="card-header" style="margin-bottom:2px;">
           <div>
             <h3 class="card-title">${esc(title)}</h3>

@@ -841,7 +841,10 @@ body:not(.has-timer) {
   margin-top: 10px;
 }
 
-#sync-settings-card {
+#sync-settings-card,
+#checklist-stage-pre,
+#checklist-stage-during,
+#checklist-stage-post {
   scroll-margin-top: calc(var(--header-h) + var(--timer-offset) + 14px);
 }
 
@@ -929,15 +932,58 @@ body:not(.has-timer) {
 
 .day-pill {
   flex: 0 0 auto;
-  padding: 7px 13px;
+  padding: 6px 12px;
   border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-secondary);
   font-size: 13px;
   font-weight: 600;
-  text-align: left;
+  text-align: center;
+  line-height: 1.25;
   transition: all 0.14s;
+}
+
+.day-pill-sub {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.78;
+  font-variant-numeric: tabular-nums;
+  margin-top: 1px;
+}
+
+.day-pill.is-today:not(.active) {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.date-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 13px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+
+.date-status-bar.upcoming {
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+  color: var(--warn);
+}
+
+.date-status-bar.ended {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text-secondary);
 }
 
 .day-pill:hover {

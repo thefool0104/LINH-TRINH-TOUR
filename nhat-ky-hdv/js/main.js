@@ -311,6 +311,46 @@
         renderApp();
         break;
 
+      case "go-ops-checklist": {
+        const stg = el.getAttribute("data-stage") || "";
+        ui.tab = "ops";
+        ui.opsSub = "checklist";
+        renderApp();
+        if (stg) {
+          setTimeout(() => {
+            const target = document.getElementById("checklist-stage-" + stg);
+            if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+          }, 50);
+        }
+        break;
+      }
+
+      case "go-vault-summary":
+        ui.tab = "vault";
+        ui.vaultSub = "summary";
+        renderApp();
+        window.scrollTo({ top: 0, behavior: "instant" });
+        break;
+
+      case "app-force-update": {
+        h.toast("Đang xóa bộ nhớ đệm giao diện và tải bản mới nhất...");
+        try {
+          if ("serviceWorker" in navigator) {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map((r) => r.unregister()));
+          }
+          if (global.caches && global.caches.keys) {
+            const keys = await global.caches.keys();
+            await Promise.all(keys.map((k) => global.caches.delete(k)));
+          }
+        } catch (_) {}
+        const cleanUrl = location.href.split("#")[0].split("?")[0];
+        setTimeout(() => {
+          location.replace(cleanUrl + (location.protocol === "file:" ? "" : "?r=" + Date.now()));
+        }, 250);
+        break;
+      }
+
       case "select-day":
         if (!tour) return;
         store.mutate(() => { tour.activeDayIndex = Number(el.getAttribute("data-day")) || 0; });
@@ -482,7 +522,16 @@
         break;
       case "switch-tour": {
         const id = el.getAttribute("data-id");
-        store.mutate((s) => { s.activeTourId = id; });
+        store.mutate((s) => {
+          s.activeTourId = id;
+          const target = s.tours.find((x) => x.id === id);
+          if (target) {
+            const sched = h.getTourScheduleStatus(target);
+            if (sched.phase === "active" && sched.currentDayIndex >= 0 && sched.currentDayIndex < target.days.length) {
+              target.activeDayIndex = sched.currentDayIndex;
+            }
+          }
+        });
         ui.reorderMode = false;
         modals.closeAllModals();
         ui.tab = "today";
@@ -1861,12 +1910,24 @@
             note: String(fd.get(`${p}_note`) || "").trim()
           };
         };
+        const saveToKb = fd.get("saveFlightsToKb") === "on";
         store.mutate(() => {
           tour.flightOut = readF("out", tour.flightOut);
           tour.flightBack = readF("back", tour.flightBack);
+          if (saveToKb) {
+            const pushFlightToKb = (f, label) => {
+              if (!f || (!f.airline && !f.flightNo)) return;
+              const title = [f.airline, f.flightNo].filter(Boolean).join(" — ") || label;
+              store.syncStopToPlace(h.createEmptyStop("flight", Object.assign({}, f, { title })), tour.route || tour.title);
+            };
+            pushFlightToKb(tour.flightOut, "Chuyến bay chiều đi");
+            if (tour.flightBack && tour.flightBack.flightNo && tour.flightBack.flightNo !== (tour.flightOut && tour.flightOut.flightNo)) {
+              pushFlightToKb(tour.flightBack, "Chuyến bay chiều về");
+            }
+          }
         });
         NK.modals.closeModal();
-        h.toast("Đã lưu thông tin chuyến bay.");
+        h.toast(saveToKb ? "Đã lưu thông tin chuyến bay & cập nhật Kho cá nhân." : "Đã lưu thông tin chuyến bay.");
         break;
       }
       case "save-quick-note-form": {
@@ -2044,19 +2105,37 @@
       await NK.db.saveState(saved);
     }
 
+    // Auto-select actual tour day on boot if currently inside the active tour's dates
+    const bootTour = (saved.tours || []).find((x) => x.id === saved.activeTourId) || saved.tours[0];
+    if (bootTour) {
+      const sched = NK.h.getTourScheduleStatus(bootTour);
+      if (sched.phase === "active" && sched.currentDayIndex >= 0 && sched.currentDayIndex < bootTour.days.length) {
+        bootTour.activeDayIndex = sched.currentDayIndex;
+      }
+    }
+
     NK.store.subscribe(renderApp);
     NK.store.setState(saved, true);
 
     const statusNote = document.getElementById("storage-status-note");
     if (statusNote) {
+      const ver = NK.APP_VERSION || "v7";
       statusNote.innerHTML = NK.db.isUsingFallback()
-        ? "Đang lưu tạm (localStorage).<br>Nên sao lưu .json thường xuyên."
-        : "Lưu offline (IndexedDB).<br>Hỗ trợ sao lưu .json &amp; .md.";
+        ? `Nhật ký HDV <strong>${ver}</strong> · localStorage.<br>Nên sao lưu .json thường xuyên.`
+        : `Nhật ký HDV <strong>${ver}</strong> · Offline.<br>Hỗ trợ sao lưu .json &amp; .md.`;
     }
 
     // Register Service Worker on http/https (skip silently on file://)
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      navigator.serviceWorker.register("./sw.js?v=7", { updateViaCache: "none" })
+        .then((reg) => {
+          if (navigator.onLine !== false) reg.update().catch(() => {});
+        })
+        .catch(() => {});
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (hadController) NK.h.toast(`Đã cập nhật bản mới (${NK.APP_VERSION || "v7"}). Tải lại nếu cần.`);
+      });
     }
 
     if (NK.sync) {

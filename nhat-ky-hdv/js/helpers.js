@@ -5,6 +5,7 @@
   "use strict";
 
   const NK = (global.NK = global.NK || {});
+  const APP_VERSION = "v7";
 
   const STOP_TYPES = {
     sight: { label: "Tham quan", icon: "i-map-pin", badge: "badge-sight" },
@@ -135,6 +136,93 @@
     const m = String(d.getMonth() + 1).padStart(2, "0");
     const day = String(d.getDate()).padStart(2, "0");
     return `${y}-${m}-${day}`;
+  }
+
+  function parseLocalDate(iso) {
+    if (!iso) return null;
+    const m = String(iso).slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  }
+
+  function addDaysIso(iso, delta) {
+    const d = parseLocalDate(iso);
+    if (!d) return "";
+    d.setDate(d.getDate() + (Number(delta) || 0));
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function fmtDayMonth(iso) {
+    if (!iso) return "";
+    const parts = String(iso).slice(0, 10).split("-");
+    if (parts.length !== 3) return "";
+    return `${parts[2]}/${parts[1]}`;
+  }
+
+  function getTourScheduleStatus(tour) {
+    const tIso = todayIso();
+    const tStr = fmtDateShort(tIso);
+    if (!tour || !tour.departureDate) {
+      return { phase: "unknown", todayIso: tIso, todayStr: tStr, currentDayIndex: -1, label: "", shortLabel: "" };
+    }
+    const start = parseLocalDate(tour.departureDate);
+    const today = parseLocalDate(tIso);
+    if (!start || !today) {
+      return { phase: "unknown", todayIso: tIso, todayStr: tStr, currentDayIndex: -1, label: "", shortLabel: "" };
+    }
+    const numDays = Math.max(1, (tour.days || []).length);
+    const diffDays = Math.round((today.getTime() - start.getTime()) / 86400000);
+    const depStr = fmtDateShort(tour.departureDate);
+    const calcEndIso = tour.endDate || addDaysIso(tour.departureDate, numDays - 1);
+    const endStr = fmtDateShort(calcEndIso);
+
+    if (diffDays < 0) {
+      const daysUntil = -diffDays;
+      return {
+        phase: "upcoming",
+        daysUntil,
+        currentDayIndex: -1,
+        todayIso: tIso,
+        todayStr: tStr,
+        depStr,
+        endStr,
+        label: daysUntil === 1 ? "Ngày mai khởi hành!" : `Còn ${daysUntil} ngày nữa khởi hành`,
+        shortLabel: daysUntil === 1 ? "Mai đi" : `Còn ${daysUntil} ngày`
+      };
+    }
+    if (diffDays >= 0 && diffDays < numDays) {
+      const dayNumber = diffDays + 1;
+      const daysLeft = numDays - dayNumber;
+      return {
+        phase: "active",
+        currentDayIndex: diffDays,
+        dayNumber,
+        totalDays: numDays,
+        daysLeft,
+        todayIso: tIso,
+        todayStr: tStr,
+        depStr,
+        endStr,
+        label: `Đang ở Ngày ${dayNumber} / ${numDays}` + (daysLeft === 0 ? " (ngày cuối)" : ` · còn ${daysLeft} ngày`),
+        shortLabel: `Đang đi N${dayNumber}/${numDays}`
+      };
+    }
+    const lastDay = parseLocalDate(calcEndIso) || new Date(start.getTime() + (numDays - 1) * 86400000);
+    const daysAgo = Math.max(1, Math.round((today.getTime() - lastDay.getTime()) / 86400000));
+    return {
+      phase: "ended",
+      daysAgo,
+      currentDayIndex: -1,
+      todayIso: tIso,
+      todayStr: tStr,
+      depStr,
+      endStr,
+      label: daysAgo === 1 ? "Tour vừa kết thúc hôm qua" : `Đã kết thúc ${daysAgo} ngày trước`,
+      shortLabel: "Đã kết thúc"
+    };
   }
 
   function fmtDateShort(iso) {
@@ -798,6 +886,7 @@
     };
   }
 
+  NK.APP_VERSION = APP_VERSION;
   NK.STOP_TYPES = STOP_TYPES;
   NK.STOP_STATUSES = STOP_STATUSES;
   NK.DOC_OPTIONS = DOC_OPTIONS;
@@ -820,6 +909,10 @@
     slugify,
     nowTimeStr,
     todayIso,
+    parseLocalDate,
+    addDaysIso,
+    fmtDayMonth,
+    getTourScheduleStatus,
     fmtDateShort,
     fmtDateTime,
     relativeTime,

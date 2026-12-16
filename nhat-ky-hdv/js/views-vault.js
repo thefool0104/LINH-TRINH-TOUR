@@ -440,9 +440,16 @@
 
         <div class="divider"></div>
         <div class="btn-row" style="justify-content:space-between;">
-          <button type="button" class="btn btn-xs" data-action="load-sample-tour">Tải thêm tour mẫu</button>
-          <button type="button" class="btn btn-xs btn-danger" data-action="reset-all-data">Xóa sạch toàn bộ dữ liệu</button>
+          <div class="btn-row" style="gap:6px;">
+            <span class="badge badge-primary">Phiên bản ${esc(NK.APP_VERSION || "v7")}</span>
+            <button type="button" class="btn btn-xs" data-action="app-force-update">${icon("i-refresh", "icon-sm")} Cập nhật bản mới nhất</button>
+          </div>
+          <div class="btn-row" style="gap:6px;">
+            <button type="button" class="btn btn-xs" data-action="load-sample-tour">Tải thêm tour mẫu</button>
+            <button type="button" class="btn btn-xs btn-danger" data-action="reset-all-data">Xóa sạch toàn bộ dữ liệu</button>
+          </div>
         </div>
+        <div class="field-hint">Nút <strong>Cập nhật bản mới nhất</strong> chỉ xóa bộ nhớ đệm giao diện và tải lại — <strong>không</strong> làm mất tour, ảnh hay đăng nhập Supabase.</div>
       </section>
 
       <!-- Cloud Sync (Supabase) -->

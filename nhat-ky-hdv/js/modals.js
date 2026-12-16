@@ -698,6 +698,10 @@
             </div>
             ${tours.length ? tours.map((t) => {
               const active = t.id === state.activeTourId;
+              const sched = NK.h.getTourScheduleStatus(t);
+              const schedBadge = sched.shortLabel
+                ? `<span class="badge ${sched.phase === "upcoming" ? "badge-warn" : sched.phase === "active" ? "badge-primary" : ""}">${esc(sched.shortLabel)}</span>`
+                : "";
               return `
                 <div class="card card-tight" style="border-color:${active ? "var(--primary)" : "var(--border)"};background:${active ? "var(--primary-soft)" : "var(--surface)"};">
                   <div class="stop-top">
@@ -705,7 +709,8 @@
                       <div class="fw-700">${esc(t.title)}</div>
                       <div class="text-xs muted">${fmtDateShort(t.departureDate)} · ${t.days.length} ngày · ${NK.store.getTotalPax(t)} khách</div>
                     </div>
-                    <div class="btn-row" style="gap:4px;">
+                    <div class="btn-row" style="gap:4px;justify-content:flex-end;">
+                      ${schedBadge}
                       ${active ? `<span class="badge badge-primary">Đang mở</span>` : `<button type="button" class="btn btn-xs btn-primary" data-action="switch-tour" data-id="${esc(t.id)}">Mở</button>`}
                       <span class="badge ${t.finance.settled ? "badge-success" : ""}">${t.finance.settled ? "Đã QT" : "Chưa QT"}</span>
                     </div>
@@ -1090,6 +1095,11 @@
             ${block("out", "Chiều đi / Nhập cảnh", o)}
             <div class="divider"></div>
             ${block("back", "Chiều về / Xuất cảnh", b)}
+            <div class="divider"></div>
+            <label style="display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;cursor:pointer;">
+              <input type="checkbox" name="saveFlightsToKb" checked style="width:17px;height:17px;accent-color:var(--primary);">
+              <span>Lưu / cập nhật ghi chú hãng bay này vào <strong>Kho cá nhân → Chuyến bay</strong></span>
+            </label>
           </form>
           <div class="modal-footer">
             <button type="button" class="btn btn-sm" data-action="close-modal">Hủy</button>

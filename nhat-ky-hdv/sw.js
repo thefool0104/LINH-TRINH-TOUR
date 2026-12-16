@@ -1,24 +1,26 @@
-const CACHE_NAME = "nhat-ky-hdv-v6";
+const CACHE_NAME = "nhat-ky-hdv-v7";
 const ASSETS = [
   "./",
   "./index.html",
-  "./manifest.json",
+  "./manifest.json?v=7",
   "./icon.svg",
-  "./css/styles.css",
-  "./js/helpers.js",
-  "./js/db.js",
-  "./js/state.js",
-  "./js/sync.js",
-  "./js/views-today.js",
-  "./js/views-ops.js",
-  "./js/views-vault.js",
-  "./js/modals.js",
-  "./js/main.js"
+  "./css/styles.css?v=7",
+  "./js/helpers.js?v=7",
+  "./js/db.js?v=7",
+  "./js/state.js?v=7",
+  "./js/sync.js?v=7",
+  "./js/views-today.js?v=7",
+  "./js/views-ops.js?v=7",
+  "./js/views-vault.js?v=7",
+  "./js/modals.js?v=7",
+  "./js/main.js?v=7"
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(ASSETS.map((u) => new Request(u, { cache: "no-cache" }))))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -30,25 +32,39 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
+});
+
+// Network-first (revalidating HTTP cache) for same-origin app assets;
+// falls back immediately to Cache Storage when offline.
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  let reqUrl;
   try {
-    if (new URL(event.request.url).origin !== self.location.origin) return;
+    reqUrl = new URL(event.request.url);
+    if (reqUrl.origin !== self.location.origin) return;
   } catch (_) {
     return;
   }
+
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const networkFetch = fetch(event.request)
-        .then((response) => {
-          if (response && response.status === 200 && response.type === "basic") {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          }
-          return response;
+    fetch(event.request, { cache: "no-cache" })
+      .then((response) => {
+        if (response && response.status === 200 && response.type === "basic") {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
+        return response;
+      })
+      .catch(() =>
+        caches.match(event.request).then((cached) => {
+          if (cached) return cached;
+          if (event.request.mode === "navigate") return caches.match("./index.html");
+          return undefined;
         })
-        .catch(() => cached);
-      return cached || networkFetch;
-    })
+      )
   );
 });

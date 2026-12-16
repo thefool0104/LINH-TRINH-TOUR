@@ -168,13 +168,27 @@
     return `<div class="stop-list">${day.stops.map((s, idx) => renderStopCard(s, dayIndex, idx, day.stops.length, tour.days.length, reorderMode)).join("")}</div>`;
   }
 
+  function renderDayPill(tour, day, i, isActive, todayIdx, showCount) {
+    const { esc, addDaysIso, fmtDayMonth } = NK.h;
+    const dm = tour.departureDate ? fmtDayMonth(addDaysIso(tour.departureDate, i)) : "";
+    const isToday = i === todayIdx;
+    const count = showCount ? ` (${day.stops.filter((s) => s.type !== "transit").length})` : "";
+    return `
+      <button type="button" class="day-pill ${isActive ? "active" : ""} ${isToday ? "is-today" : ""}" data-action="select-day" data-day="${i}">
+        <span>Ngày ${i + 1}${count}</span>
+        ${(dm || isToday) ? `<span class="day-pill-sub">${isToday ? `Hôm nay${dm ? " · " + dm : ""}` : esc(dm)}</span>` : ""}
+      </button>
+    `;
+  }
+
   function renderToday() {
     const store = NK.store;
     const ui = NK.ui;
-    const { esc, icon, fmtCountdown } = NK.h;
+    const { esc, icon, fmtCountdown, getTourScheduleStatus } = NK.h;
     const tour = store.getActiveTour();
     if (!tour) return renderEmptyNoTour();
 
+    const sched = getTourScheduleStatus(tour);
     const dayIdx = tour.activeDayIndex;
     const day = store.getActiveDay(tour);
     const realStops = day.stops.filter((s) => s.type !== "transit");
@@ -189,7 +203,7 @@
     ));
 
     const tomorrowDoc = store.getTomorrowDocAlert(tour, dayIdx);
-    const reminders = store.getDayReminders(tour, dayIdx);
+    const reminders = sched.phase === "upcoming" ? [] : store.getDayReminders(tour, dayIdx);
     const totalPax = store.getTotalPax(tour);
     const boardedPax = store.getBoardedPax(tour);
     const timer = ui.timer;
@@ -197,18 +211,66 @@
     const pendingNotes = (tour.quickNotes || []).filter((n) => !n.done);
     const fin = store.calcFinance(tour);
 
-    // Compact day selector
+    const preList = (tour.checklists && tour.checklists.pre) || [];
+    const preDone = preList.filter((x) => x.done).length;
+    const postList = (tour.checklists && tour.checklists.post) || [];
+    const postDone = postList.filter((x) => x.done).length;
+
+    // Real-date countdown bar
+    let dateBarHtml = "";
+    if (sched.phase === "upcoming") {
+      dateBarHtml = `
+        <div class="date-status-bar upcoming">
+          <div>
+            ${icon("i-calendar", "icon-sm")}
+            <strong>Hôm nay ${esc(sched.todayStr)}</strong> · <strong>${esc(sched.label)}</strong> (${esc(sched.depStr)})
+            <div class="text-xs" style="opacity:0.9;margin-top:2px;">Đang xem trước <strong>Ngày ${dayIdx + 1}</strong> để chuẩn bị — chưa đến ngày khởi hành.</div>
+          </div>
+          <button type="button" class="btn btn-xs" style="background:var(--surface);color:var(--text);" data-action="go-ops-checklist" data-stage="pre">
+            Checklist Trước tour (${preDone}/${preList.length})
+          </button>
+        </div>
+      `;
+    } else if (sched.phase === "active") {
+      dateBarHtml = `
+        <div class="date-status-bar">
+          <div>
+            ${icon("i-calendar", "icon-sm")}
+            <strong>Hôm nay ${esc(sched.todayStr)}</strong> · <strong>${esc(sched.label)}</strong>
+          </div>
+          ${dayIdx !== sched.currentDayIndex ? `
+            <button type="button" class="btn btn-xs btn-primary" data-action="select-day" data-day="${sched.currentDayIndex}">
+              Về đúng hôm nay (Ngày ${sched.dayNumber})
+            </button>
+          ` : `<span class="badge badge-primary">Đúng ngày hôm nay</span>`}
+        </div>
+      `;
+    } else if (sched.phase === "ended") {
+      dateBarHtml = `
+        <div class="date-status-bar ended">
+          <div>
+            ${icon("i-calendar", "icon-sm")}
+            <strong>Hôm nay ${esc(sched.todayStr)}</strong> · ${esc(sched.label)} (${esc(sched.endStr)})
+          </div>
+          <div class="btn-row" style="gap:5px;">
+            <button type="button" class="btn btn-xs" data-action="go-ops-checklist" data-stage="post">Checklist Sau tour (${postDone}/${postList.length})</button>
+            <button type="button" class="btn btn-xs btn-primary" data-action="go-vault-summary">Tổng hợp tour</button>
+          </div>
+        </div>
+      `;
+    }
+
+    // Compact day selector with real calendar dates
     const dayPills = tour.days.length > 1 ? `
       <div class="day-strip" aria-label="Chọn ngày">
-        ${tour.days.map((d, i) => `
-          <button type="button" class="day-pill ${i === dayIdx ? "active" : ""}" data-action="select-day" data-day="${i}">
-            Ngày ${i + 1}
-          </button>
-        `).join("")}
+        ${tour.days.map((d, i) => renderDayPill(tour, d, i, i === dayIdx, sched.currentDayIndex, false)).join("")}
       </div>
     ` : "";
 
+    const viewingLabel = sched.phase === "upcoming" ? `Xem trước Ngày ${dayIdx + 1}` : (dayIdx === sched.currentDayIndex ? "Hôm nay" : `Ngày ${dayIdx + 1}`);
+
     return `
+      ${dateBarHtml}
       ${dayPills}
 
       <!-- 1. Today Brief (5 concise lines) -->
@@ -228,7 +290,7 @@
           </div>
           <div class="brief-line">
             ${icon("i-shield", "icon-sm")}
-            <span><strong>Giấy tờ hôm nay:</strong> ${docsToday.length ? `<span class="fw-700" style="color:var(--danger);">${esc(docsToday.join(", "))}</span>` : "Không có điểm yêu cầu hộ chiếu/visa"}</span>
+            <span><strong>Giấy tờ (${esc(viewingLabel)}):</strong> ${docsToday.length ? `<span class="fw-700" style="color:var(--danger);">${esc(docsToday.join(", "))}</span>` : "Không có điểm yêu cầu hộ chiếu/visa"}</span>
           </div>
           <div class="brief-line">
             ${icon("i-bed", "icon-sm")}
@@ -467,6 +529,7 @@
     const day = store.getActiveDay(tour);
     const routeLinks = buildRouteLinks(day.stops);
     const diffs = store.computeItineraryDiff(tour);
+    const sched = NK.h.getTourScheduleStatus(tour);
     const p = ui.itineraryPanel;
 
     return `
@@ -490,11 +553,7 @@
 
       <!-- Day Tabs -->
       <div class="day-strip">
-        ${tour.days.map((d, i) => `
-          <button type="button" class="day-pill ${i === dayIdx ? "active" : ""}" data-action="select-day" data-day="${i}">
-            Ngày ${i + 1} <span style="opacity:0.75;font-weight:500;">(${d.stops.filter((s) => s.type !== "transit").length})</span>
-          </button>
-        `).join("")}
+        ${tour.days.map((d, i) => renderDayPill(tour, d, i, i === dayIdx, sched.currentDayIndex, true)).join("")}
         <button type="button" class="day-pill" data-action="add-day">+ Thêm ngày</button>
       </div>
 
