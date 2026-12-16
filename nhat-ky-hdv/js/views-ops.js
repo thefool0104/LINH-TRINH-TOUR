@@ -90,6 +90,37 @@
         </div>
       </section>
 
+      ${(() => {
+        const gp = tour.groupPhotoPlan || { dayIndex: 0, note: "", done: false };
+        return `
+          <details class="fold" style="margin-bottom:12px;">
+            <summary>
+              <span>${icon("i-camera", "icon-sm")} <strong>Ảnh tập thể đoàn (Banner)</strong> <span class="text-xs muted">· ${gp.done ? "Đã chụp" : gp.note ? `Ngày ${Number(gp.dayIndex) + 1}: ${NK.h.esc(gp.note)}` : "Chưa đặt lịch"}</span></span>
+            </summary>
+            <div class="fold-body" style="padding-top:8px;">
+              <div class="grid-3">
+                <div class="field">
+                  <label>Ngày chụp</label>
+                  <select class="select select-sm" data-action="update-group-photo" data-field="dayIndex">
+                    ${tour.days.map((d, i) => `<option value="${i}" ${i === Number(gp.dayIndex) ? "selected" : ""}>Ngày ${i + 1}</option>`).join("")}
+                  </select>
+                </div>
+                <div class="field">
+                  <label>Địa điểm / Lưu ý</label>
+                  <input type="text" class="input input-sm" value="${NK.h.esc(gp.note || "")}" placeholder="VD: Cổng Thiên An Môn, mang banner" data-action="update-group-photo" data-field="note">
+                </div>
+                <div class="field" style="display:flex;align-items:flex-end;">
+                  <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin-bottom:6px;font-size:13px;">
+                    <input type="checkbox" ${gp.done ? "checked" : ""} data-action="toggle-group-photo-done" style="width:16px;height:16px;accent-color:var(--primary);">
+                    <span>Đã chụp xong</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </details>
+        `;
+      })()}
+
       ${renderChecklistStage(tour, "pre", "Trước tour", "Chuẩn bị hồ sơ, đồ đoàn, đồ cá nhân trước khi khởi hành")}
       ${renderChecklistStage(tour, "during", "Trong tour", "Kiểm soát hàng ngày khi đang dẫn đoàn")}
       ${renderChecklistStage(tour, "post", "Sau tour", "Thu hồi thiết bị, đối soát tiền, tổng kết kinh nghiệm")}
@@ -153,6 +184,7 @@
               <span class="badge ${passportGroups > 0 ? "badge-warn" : "badge-success"}">${passportGroups > 0 ? `Đang giữ HC: ${passportGroups} nhóm (${passportPax} kh)` : "Đã trả hết hộ chiếu"}</span>
             `}
             <button type="button" class="btn btn-xs" data-action="reset-boarding">Bỏ tick hết</button>
+            ${mode === "board" && groups.length > 0 ? `<button type="button" class="btn btn-xs" data-action="copy-boarding-status" title="Copy tình trạng điểm danh gửi Local Guide">${icon("i-copy", "icon-sm")} Copy sĩ số</button>` : ""}
             ${mode === "board" && splitPax > 0 ? `<button type="button" class="btn btn-xs btn-soft" data-action="clear-all-split">Bỏ tách đoàn</button>` : ""}
           </div>
         </div>
@@ -177,9 +209,13 @@
               </div>
               <div class="grid-3" style="padding-left:30px;gap:6px;">
                 <input type="text" class="input input-sm" value="${esc(g.note || "")}" placeholder="Lưu ý (ăn chay, say xe...)" data-action="update-group-field" data-id="${esc(g.id)}" data-field="note">
-                <div class="input-group" style="gap:4px;">
-                  <input type="text" class="input input-sm" value="${esc(g.visaSeq || "")}" placeholder="STT visa" data-action="update-group-field" data-id="${esc(g.id)}" data-field="visaSeq" aria-label="STT visa đoàn">
-                  <input type="text" class="input input-sm" value="${esc(g.tableNo || "")}" placeholder="Bàn ăn" data-action="update-group-field" data-id="${esc(g.id)}" data-field="tableNo" aria-label="Bàn ăn">
+                <div style="display:grid;grid-template-columns:1fr 1fr 1.25fr;gap:4px;">
+                  <input type="text" class="input input-sm" style="min-width:0;" value="${esc(g.visaSeq || "")}" placeholder="STT visa" data-action="update-group-field" data-id="${esc(g.id)}" data-field="visaSeq" aria-label="STT visa đoàn">
+                  <input type="text" class="input input-sm" style="min-width:0;" value="${esc(g.tableNo || "")}" placeholder="Bàn ăn" data-action="update-group-field" data-id="${esc(g.id)}" data-field="tableNo" aria-label="Bàn ăn">
+                  <select class="select select-sm" style="min-width:0;width:100%;" data-action="update-group-field" data-id="${esc(g.id)}" data-field="roomType" aria-label="Loại phòng">
+                    <option value="">Giường</option>
+                    ${(NK.ROOM_TYPES || []).map((rt) => `<option value="${esc(rt)}" ${g.roomType === rt ? "selected" : ""}>${esc(rt)}</option>`).join("")}
+                  </select>
                 </div>
                 <div class="input-group">
                   <input type="tel" class="input input-sm" value="${esc(g.phone || "")}" placeholder="SĐT đại diện" data-action="update-group-field" data-id="${esc(g.id)}" data-field="phone">
@@ -227,6 +263,32 @@
           </div>
         </div>
       </section>
+
+      <!-- Held / Lost items (#19) -->
+      ${(() => {
+        const held = tour.heldItems || [];
+        const pendingHeld = held.filter((x) => !x.done).length;
+        return `
+          <details class="fold" ${pendingHeld > 0 ? "open" : ""} style="margin-top:12px;">
+            <summary>
+              <span>${icon("i-briefcase", "icon-sm")} <strong>Đồ giữ hộ / Thất lạc</strong> <span class="text-xs muted">· ${pendingHeld} chưa trả</span></span>
+            </summary>
+            <div class="fold-body" style="padding-top:8px;">
+              <form class="input-group" data-action="add-held-item-form" style="margin-bottom:8px;">
+                <input type="text" name="text" class="input input-sm" placeholder="VD: P.305 quên sạc / Giữ hộ 2 HĐ hoàn thuế..." required>
+                <button type="submit" class="btn btn-sm btn-primary">+ Thêm</button>
+              </form>
+              ${held.length ? held.map((it) => `
+                <div class="check-row" style="padding:5px 0;">
+                  <input type="checkbox" class="check-box" ${it.done ? "checked" : ""} data-action="toggle-held-item" data-id="${esc(it.id)}">
+                  <span class="check-text text-sm ${it.done ? "done" : ""}">${esc(it.text)}</span>
+                  <button type="button" class="btn btn-xs btn-ghost muted" data-action="delete-held-item" data-id="${esc(it.id)}" title="Xóa">×</button>
+                </div>
+              `).join("") : `<p class="text-xs muted" style="margin:0;">Chưa có đồ giữ hộ hay thất lạc nào.</p>`}
+            </div>
+          </details>
+        `;
+      })()}
     `;
   }
 
@@ -256,7 +318,10 @@
       <section class="card">
         <div class="card-header">
           <h3 class="card-title">${icon("i-wallet", "icon-sm")} Theo dõi Tiền Tip theo Nhóm</h3>
-          <span class="badge ${groups.length && paidCount === groups.length ? "badge-success" : "badge-warn"} num">Đã đóng ${paidCount}/${groups.length}</span>
+          <div class="btn-row" style="gap:5px;">
+            <button type="button" class="btn btn-xs" data-action="copy-tip-option-summary" title="Copy tóm tắt đối chiếu Tip & Option">${icon("i-copy", "icon-sm")} Copy đối chiếu</button>
+            <span class="badge ${groups.length && paidCount === groups.length ? "badge-success" : "badge-warn"} num">Đã đóng ${paidCount}/${groups.length}</span>
+          </div>
         </div>
 
         <div class="grid-3" style="margin-bottom:10px;">
@@ -465,6 +530,8 @@
         if (!e.photoId) return false;
       } else if (ui.expenseFilter === "advance") {
         if (!e.isAdvance) return false;
+      } else if (ui.expenseFilter === "reimburse") {
+        if (!e.needReimburse) return false;
       } else if (ui.expenseFilter !== "all" && (e.isAdvance || e.category !== ui.expenseFilter)) {
         return false;
       }
@@ -526,10 +593,10 @@
               <div class="stat-value ${Math.abs(fin.cashDiffVnd) < 1000 ? "pos" : fin.cashDiffVnd > 0 ? "pos" : "neg"}">
                 ${Math.abs(fin.cashDiffVnd) < 1000 ? "Khớp sổ" : `Chênh ${fmtSignedVnd(fin.cashDiffVnd)}`}
               </div>
-              <div class="stat-sub">Cầm đi ${fmtMoney(fin.startVnd, "VND")} · Thực tế về ${fmtMoney(fin.endVnd, "VND")} (${fmtSignedVnd(fin.rawWalletDeltaVnd)})</div>
+              <div class="stat-sub">Cầm đi ${fmtMoney(fin.startVnd, "VND")} · Thực tế về ${fmtMoney(fin.endVnd, "VND")} (${fmtSignedVnd(fin.rawWalletDeltaVnd)})${fin.companyAdvanceVnd > 0 ? ` · Tạm ứng CTy: ${fmtMoney(fin.companyAdvanceVnd, "VND")} · Tiền riêng: ${fmtMoney(fin.personalStartVnd, "VND")}` : ""}</div>
             ` : `
               <div class="stat-value muted">Chưa nhập tiền ngày về</div>
-              <div class="stat-sub">Cầm đi: ${fmtMoney(fin.startVnd, "VND")} · Thu trong tour: ${fmtMoney(fin.incomeInVnd, "VND")}</div>
+              <div class="stat-sub">Cầm đi: ${fmtMoney(fin.startVnd, "VND")} · Thu trong tour: ${fmtMoney(fin.incomeInVnd, "VND")}${fin.companyAdvanceVnd > 0 ? ` · Tạm ứng CTy: ${fmtMoney(fin.companyAdvanceVnd, "VND")} · Tiền riêng: ${fmtMoney(fin.personalStartVnd, "VND")}` : ""}</div>
             `}
           </div>
           <div class="stat-box">
@@ -563,6 +630,20 @@
                 `).join("")}
               </div>
             </div>
+
+            <details class="fold" style="margin-top:8px;">
+              <summary><span class="text-xs fw-600">Tạm ứng từ công ty (tùy chọn — để tách tiền riêng khỏi tổng cầm đi)</span></summary>
+              <div class="fold-body" style="padding-top:8px;">
+                <div class="grid-3">
+                  ${fin.bagCurrencies.map((c) => `
+                    <div class="field" style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+                      <label style="width:42px;margin:0;">${c}</label>
+                      <input type="number" class="input input-sm num" value="${Number((f.companyAdvance && f.companyAdvance[c]) || 0)}" data-action="update-cash" data-bag="companyAdvance" data-cur="${c}">
+                    </div>
+                  `).join("")}
+                </div>
+              </div>
+            </details>
 
             <div class="divider"></div>
             <div class="btn-row" style="justify-content:space-between;margin-bottom:6px;gap:6px;">
@@ -638,9 +719,9 @@
 
           <div class="grid-3">
             <div class="field">
-              <label for="exp-amount">Số tiền</label>
+              <label for="exp-amount">Số tiền (gõ được 200/2)</label>
               <div class="input-group">
-                <input type="number" step="any" id="exp-amount" name="amount" class="input input-sm num" placeholder="0" required>
+                <input type="text" inputmode="decimal" id="exp-amount" name="amount" class="input input-sm num" placeholder="0" autocomplete="off" required>
                 <select id="exp-currency" name="currency" class="select select-sm" style="width:82px;">${curOpts}</select>
                 <button type="button" class="btn btn-sm" style="padding:0 9px;" data-action="open-currency-modal" title="Thêm loại tiền mới / sửa tỷ giá" aria-label="Thêm loại tiền">+</button>
               </div>
@@ -655,10 +736,24 @@
             </div>
           </div>
 
-          <div class="btn-row" style="margin:2px 0 8px;gap:8px;">
-            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;cursor:pointer;margin:0;">
-              <input type="checkbox" id="exp-is-advance" name="isAdvance" ${ui.expenseIsAdvance ? "checked" : ""} data-action="toggle-expense-advance" style="width:15px;height:15px;accent-color:var(--primary);">
-              <span>Ứng hộ khách (chờ thu lại)</span>
+          <div class="chip-group" style="margin:2px 0 6px;">
+            ${(NK.EXPENSE_TAGS || []).map((tg) => `
+              <button type="button" class="chip ${ui.expenseTag === tg ? "selected" : ""}" style="font-size:11px;padding:2px 8px;" data-action="set-expense-tag" data-val="${esc(tg)}">${esc(tg)}</button>
+            `).join("")}
+          </div>
+
+          <div class="btn-row" style="margin:2px 0 8px;gap:10px;">
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:500;cursor:pointer;margin:0;">
+              <input type="checkbox" id="exp-is-advance" name="isAdvance" ${ui.expenseIsAdvance ? "checked" : ""} data-action="toggle-expense-advance" style="width:14px;height:14px;accent-color:var(--primary);">
+              <span>Ứng hộ khách</span>
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:500;cursor:pointer;margin:0;">
+              <input type="checkbox" name="needReimburse" ${ui.expenseNeedReimburse ? "checked" : ""} style="width:14px;height:14px;accent-color:var(--primary);">
+              <span>Cần hoàn CTy</span>
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:500;cursor:pointer;margin:0;">
+              <input type="checkbox" name="missingReceipt" ${ui.expenseMissingReceipt ? "checked" : ""} style="width:14px;height:14px;accent-color:var(--primary);">
+              <span>Chưa có HĐ</span>
             </label>
             ${ui.expenseIsAdvance && groups.length ? `
               <select name="advanceGroupId" class="select select-sm" style="width:auto;min-width:130px;">
@@ -695,12 +790,14 @@
           <button type="button" class="chip ${ui.expenseFilter === "personal" ? "selected" : ""}" data-action="set-expense-filter" data-filter="personal">Cá nhân</button>
           <button type="button" class="chip ${ui.expenseFilter === "income" ? "selected" : ""}" data-action="set-expense-filter" data-filter="income">Thu</button>
           <button type="button" class="chip ${ui.expenseFilter === "advance" ? "selected" : ""}" data-action="set-expense-filter" data-filter="advance">Ứng hộ${advancePendingCount ? ` (${advancePendingCount})` : ""}</button>
+          <button type="button" class="chip ${ui.expenseFilter === "reimburse" ? "selected" : ""}" data-action="set-expense-filter" data-filter="reimburse">Cần hoàn${fin.reimbursePendingCount ? ` (${fin.reimbursePendingCount})` : ""}</button>
           <button type="button" class="chip ${ui.expenseFilter === "photos" ? "selected" : ""}" data-action="set-expense-filter" data-filter="photos">${icon("i-image", "icon-sm")} Hóa đơn (${receiptCount})</button>
         </div>
         <button type="button" class="btn btn-xs ${ui.expenseDayFilter === "active" ? "btn-primary" : ""}" data-action="toggle-expense-day-filter">
           ${ui.expenseDayFilter === "active" ? `Chỉ Ngày ${tour.activeDayIndex + 1}` : "Tất cả ngày"}
         </button>
       </div>
+      ${Object.keys(fin.byTagVnd || {}).length ? `<div class="text-xs muted" style="margin:-4px 0 10px;">Theo thẻ: ${Object.entries(fin.byTagVnd).map(([k, v]) => `<strong>${esc(k)}</strong> ${fmtMoney(v, "VND")}`).join(" · ")}</div>` : ""}
 
       ${expenses.length ? (ui.expenseFilter === "photos" ? `
         <div class="receipt-grid">
@@ -739,7 +836,10 @@
                   <div style="min-width:0;flex:1;">
                     <div class="btn-row" style="gap:5px;margin-bottom:2px;">
                       <span class="badge ${cm.cls}">${cm.label}${advGrp ? ` · ${esc(advGrp)}` : ""}</span>
+                      ${e.tag ? `<span class="badge">${esc(e.tag)}</span>` : ""}
                       ${e.payMethod === "digital" ? `<span class="badge">Ví ĐT/Thẻ</span>` : ""}
+                      ${e.needReimburse ? `<button type="button" class="badge ${e.reimbursed ? "badge-success" : "badge-warn"}" data-action="toggle-expense-reimbursed" data-id="${esc(e.id)}">${e.reimbursed ? "✓ Đã hoàn" : "Cần hoàn CTy"}</button>` : ""}
+                      ${e.missingReceipt && !e.photoId ? `<span class="badge badge-danger">Thiếu HĐ</span>` : ""}
                       ${e.isAdvance ? `<button type="button" class="badge ${e.advanceSettled ? "badge-success" : ""}" data-action="toggle-advance-settled" data-id="${esc(e.id)}" title="Đánh dấu đã thu lại tiền ứng hộ">${e.advanceSettled ? "✓ Đã thu lại" : "Chờ thu"}</button>` : ""}
                       <span class="text-xs muted num">${fmtDateTime(e.createdAt)}</span>
                       ${e.photoId ? `<button type="button" class="badge" data-action="open-lightbox" data-photo-id="${esc(e.photoId)}" data-caption="${esc("Hóa đơn: " + e.note)}">${icon("i-image", "icon-sm")} Xem HĐ</button>` : ""}
@@ -764,6 +864,41 @@
           <p style="margin:0;">Chưa có khoản thu/chi nào khớp bộ lọc.</p>
         </div>
       `}
+
+      <!-- Deposits tracker (#59) -->
+      ${(() => {
+        const deps = tour.deposits || [];
+        const pend = deps.filter((d) => !d.returned).length;
+        return `
+          <details class="fold" ${pend > 0 ? "open" : ""} style="margin-top:12px;">
+            <summary>
+              <span>${icon("i-shield", "icon-sm")} <strong>Tiền cọc / Ký quỹ</strong> <span class="text-xs muted">· ${pend} chưa lấy lại</span></span>
+            </summary>
+            <div class="fold-body" style="padding-top:8px;">
+              <form class="grid-3" data-action="add-deposit-form" style="margin-bottom:8px;gap:6px;">
+                <input type="text" name="label" class="input input-sm" placeholder="VD: Cọc thẻ phòng / Tai nghe" required>
+                <div class="input-group" style="gap:4px;">
+                  <input type="number" step="any" name="amount" class="input input-sm num" placeholder="Số tiền" required>
+                  <select name="currency" class="select select-sm" style="width:76px;">${curOpts}</select>
+                </div>
+                <div class="input-group" style="gap:4px;">
+                  <input type="text" name="holder" class="input input-sm" placeholder="Ai giữ (tùy chọn)">
+                  <button type="submit" class="btn btn-sm btn-primary">+ Thêm</button>
+                </div>
+              </form>
+              ${deps.length ? deps.map((d) => `
+                <div class="check-row" style="padding:5px 0;">
+                  <input type="checkbox" class="check-box" ${d.returned ? "checked" : ""} data-action="toggle-deposit" data-id="${esc(d.id)}">
+                  <div class="check-text text-sm ${d.returned ? "done" : ""}">
+                    <strong>${esc(d.label)}</strong> · <span class="num">${fmtMoney(d.amount, d.currency || pf)}</span>${d.holder ? ` <span class="text-xs muted">(${esc(d.holder)})</span>` : ""}
+                  </div>
+                  <button type="button" class="btn btn-xs btn-ghost muted" data-action="delete-deposit" data-id="${esc(d.id)}" title="Xóa">×</button>
+                </div>
+              `).join("") : `<p class="text-xs muted" style="margin:0;">Chưa có khoản cọc nào (cọc thẻ phòng, tai nghe thuyết minh, vé...).</p>`}
+            </div>
+          </details>
+        `;
+      })()}
     `;
   }
 

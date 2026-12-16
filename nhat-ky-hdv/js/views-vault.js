@@ -455,9 +455,15 @@
           <span id="storage-stats-line" class="text-xs muted">Đang lưu: ${tours.length} tour · ${(state.places || []).length} điểm Kho · ${photoCount} ảnh</span>
           <button type="button" class="btn btn-xs" data-action="cleanup-old-photos" title="Xóa ảnh cục bộ chỉ thuộc các tour đã kết thúc và đã quyết toán">${icon("i-trash", "icon-sm")} Dọn ảnh tour đã qua</button>
         </div>
+        <div class="btn-row" style="justify-content:space-between;margin-bottom:8px;gap:6px;">
+          <label style="display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;cursor:pointer;margin:0;">
+            <input type="checkbox" ${state.largeText ? "checked" : ""} data-action="toggle-large-text" style="width:16px;height:16px;accent-color:var(--primary);">
+            <span>Chế độ chữ to (115% — dễ đọc ngoài trời nắng)</span>
+          </label>
+        </div>
         <div class="btn-row" style="justify-content:space-between;">
           <div class="btn-row" style="gap:6px;">
-            <span class="badge badge-primary">Phiên bản ${esc(NK.APP_VERSION || "v10")}</span>
+            <span class="badge badge-primary">Phiên bản ${esc(NK.APP_VERSION || "v11")}</span>
             <button type="button" class="btn btn-xs" data-action="app-force-update">${icon("i-refresh", "icon-sm")} Cập nhật bản mới nhất</button>
           </div>
           <div class="btn-row" style="gap:6px;">

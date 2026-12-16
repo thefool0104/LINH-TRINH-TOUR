@@ -369,6 +369,7 @@
       checklistSeedV2: Boolean(local.checklistSeedV2 || remote.checklistSeedV2),
       activeTourId,
       theme: local.theme || remote.theme || "light",
+      largeText: Boolean(local.largeText !== undefined ? local.largeText : remote.largeText),
       templateUpdatedAt: lt >= rt ? lt : rt,
       checklistTemplate,
       customRates: Object.assign({}, (remote && remote.customRates) || {}, (local && local.customRates) || {}),

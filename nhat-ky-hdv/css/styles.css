@@ -1899,6 +1899,98 @@ details.fold > .fold-body {
   outline-offset: 2px;
 }
 
+/* ---------- v11: Large Text, Read-Only Lock, Sticky Alert, Readiness ---------- */
+html.large-text {
+  font-size: 115%;
+}
+
+@media (max-width: 430px) {
+  .topbar-actions {
+    gap: 2px;
+  }
+  .topbar-actions .icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+}
+
+#btn-lock.locked {
+  color: var(--warn, #D97706);
+  background: rgba(217, 119, 6, 0.14);
+}
+
+body.read-only-mode [data-action^="delete-"],
+body.read-only-mode [data-action="trash-delete"],
+body.read-only-mode [data-action="trash-empty"],
+body.read-only-mode [data-action="reset-all-data"],
+body.read-only-mode [data-action="ed-delete"],
+body.read-only-mode [data-action="cur-delete"],
+body.read-only-mode [data-action="toggle-reorder"],
+body.read-only-mode [data-action="open-shift-day-modal"],
+body.read-only-mode [data-action="open-swap-days-modal"],
+body.read-only-mode [data-action="open-edit-expense"],
+body.read-only-mode [data-action="add-day"],
+body.read-only-mode [data-action="open-add-stop"],
+body.read-only-mode [data-action="reset-boarding"],
+body.read-only-mode [data-action="recalc-tip-amounts"],
+body.read-only-mode [data-action="cleanup-old-photos"],
+body.read-only-mode .photo-del-btn {
+  display: none !important;
+}
+
+.sticky-alert-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: rgba(217, 119, 6, 0.14);
+  border: 1px solid rgba(217, 119, 6, 0.42);
+  color: var(--text);
+  border-radius: var(--radius);
+  padding: 7px 11px;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.readonly-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--primary-soft);
+  border: 1px solid var(--primary);
+  color: var(--text);
+  border-radius: var(--radius);
+  padding: 6px 11px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.readiness-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.readiness-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.readiness-chip.done {
+  border-color: var(--success, #15803D);
+  color: var(--success, #15803D);
+  background: rgba(21, 128, 61, 0.08);
+}
+
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(-6px); }
   to { opacity: 1; transform: translateY(0); }

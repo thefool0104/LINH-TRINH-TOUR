@@ -323,7 +323,10 @@
           </div>
           <div class="field">
             <label>Điểm thay thế dự phòng (Plan B)</label>
-            <input type="text" class="input input-sm" data-df="planB" value="${esc(d.planB)}" placeholder="VD: Cung Vương Phủ nếu hết vé">
+            <div class="input-group">
+              <input type="text" class="input input-sm" data-df="planB" value="${esc(d.planB)}" placeholder="VD: Cung Vương Phủ nếu hết vé">
+              ${!isPlace && !editorCtx.isNew && d.planB ? `<button type="button" class="btn btn-sm btn-soft" data-action="ed-swap-planb" title="Hoán đổi Plan B lên làm điểm chính">→ Đổi ngay</button>` : ""}
+            </div>
           </div>
         </div>
         <div class="grid-2">
@@ -502,6 +505,20 @@
           <div class="field">
             <label>Băng chuyền hành lý (Belt)</label>
             <input type="text" class="input input-sm" data-df="flightBelt" value="${esc(d.flightBelt || "")}" placeholder="VD: Belt 4">
+          </div>
+        </div>
+        <div class="grid-3">
+          <div class="field">
+            <label>Mã đặt chỗ (PNR)</label>
+            <input type="text" class="input input-sm" data-df="flightPnr" value="${esc(d.flightPnr || "")}" placeholder="VD: ABC123" style="text-transform:uppercase;">
+          </div>
+          <div class="field">
+            <label>Giờ đóng quầy</label>
+            <input type="text" class="input input-sm num" data-df="flightCheckinClose" value="${esc(d.flightCheckinClose || "")}" placeholder="VD: 22:45">
+          </div>
+          <div class="field">
+            <label>Giờ lên bay (Boarding)</label>
+            <input type="text" class="input input-sm num" data-df="flightBoarding" value="${esc(d.flightBoarding || "")}" placeholder="VD: 23:05">
           </div>
         </div>
         <div class="grid-2">
@@ -710,7 +727,10 @@
             ` : ""}
 
             <div class="field">
-              <label>Loại điểm</label>
+              <div class="btn-row" style="justify-content:space-between;margin-bottom:4px;">
+                <label style="margin:0;">Loại điểm</label>
+                ${editorCtx.isNew && !isPlace && (store.getState().places || []).length ? `<button type="button" class="btn btn-xs btn-soft" data-action="ed-pick-from-kb">${icon("i-archive", "icon-sm")} Chọn từ Kho của tôi</button>` : ""}
+              </div>
               <div class="chip-group">${typeChips}</div>
             </div>
 
@@ -1020,6 +1040,10 @@
               <label>Múi giờ địa phương (hiển thị đồng hồ 2 múi giờ)</label>
               <select name="tzOffset" class="select">${tzOffsetOptions(t.tzOffset)}</select>
             </div>
+            <div class="field">
+              <label>Thanh ghim vàng cố định (hiện trên mọi tab — để trống để ẩn)</label>
+              <input type="text" name="stickyAlert" class="input input-sm" value="${esc(t.stickyAlert || "")}" placeholder="VD: Nhóm 5 mang thuốc cần tủ lạnh mini / 13:00 đổi xe">
+            </div>
           </form>
           <div class="modal-footer">
             <button type="button" class="btn btn-sm" data-action="close-secondary-modal">Hủy</button>
@@ -1094,6 +1118,12 @@
             <div class="grid-2">
               <div class="field"><label>Khách sạn đang ở</label><input type="text" name="hotelName" class="input input-sm" value="${esc(c.hotelName || "")}"></div>
               <div class="field"><label>SĐT lễ tân</label><input type="tel" name="hotelPhone" class="input input-sm" value="${esc(c.hotelPhone || "")}"></div>
+            </div>
+            <div class="divider"></div>
+            <div class="grid-3">
+              <div class="field"><label>Hotline ĐSQ / Lãnh sự</label><input type="tel" name="embassyPhone" class="input input-sm" value="${esc(c.embassyPhone || "")}" placeholder="Tự nhập"></div>
+              <div class="field"><label>Hotline bảo hiểm</label><input type="tel" name="insuranceHotline" class="input input-sm" value="${esc(c.insuranceHotline || "")}" placeholder="SĐT khẩn cấp"></div>
+              <div class="field"><label>Mã HĐ bảo hiểm</label><input type="text" name="insurancePolicy" class="input input-sm" value="${esc(c.insurancePolicy || "")}" placeholder="Số hợp đồng"></div>
             </div>
           </form>
           <div class="modal-footer">
@@ -1270,8 +1300,11 @@
             </div>
           </div>
           <div class="modal-footer">
-            <button type="button" class="btn btn-sm" data-action="close-modal">Đóng</button>
-            <button type="button" class="btn btn-sm btn-primary" data-action="copy-zalo-text">${icon("i-copy", "icon-sm")} Copy dán vào Zalo</button>
+            <button type="button" class="btn btn-sm" data-action="export-zalo-png" title="Tạo ảnh chữ to gửi nhóm Zalo">${icon("i-image", "icon-sm")} Tải ảnh PNG</button>
+            <div class="btn-row" style="gap:6px;">
+              <button type="button" class="btn btn-sm" data-action="close-modal">Đóng</button>
+              <button type="button" class="btn btn-sm btn-primary" data-action="copy-zalo-text">${icon("i-copy", "icon-sm")} Copy dán vào Zalo</button>
+            </div>
           </div>
         </div>
       </div>
@@ -1296,14 +1329,23 @@
           <div class="modal-body">
             <form id="qn-form" data-action="save-quick-note-form">
               <div class="field">
-                <textarea name="text" class="textarea" style="min-height:72px;" placeholder="VD: Phòng 402 mất chìa khóa / Mai dặn khách mang ô..." required autofocus></textarea>
+                <textarea id="qn-textarea" name="text" class="textarea" style="min-height:72px;" placeholder="VD: Phòng 402 mất chìa khóa / Mai dặn khách mang ô..." required autofocus></textarea>
               </div>
-              <div class="btn-row" style="justify-content:space-between;">
-                <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13.5px;font-weight:600;">
-                  <input type="checkbox" name="forTonight" checked style="width:17px;height:17px;accent-color:var(--primary);">
-                  Gắn nhãn "Dặn khách tối nay" (tự chèn vào tin Zalo)
-                </label>
-                <button type="submit" class="btn btn-sm btn-primary">${icon("i-plus", "icon-sm")} Lưu</button>
+              <div class="btn-row" style="justify-content:space-between;gap:6px;">
+                <div style="display:flex;flex-direction:column;gap:4px;">
+                  <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;font-weight:600;margin:0;">
+                    <input type="checkbox" name="forTonight" checked style="width:16px;height:16px;accent-color:var(--primary);">
+                    Gắn nhãn "Dặn khách tối nay"
+                  </label>
+                  <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px;font-weight:500;margin:0;">
+                    <input type="checkbox" name="pinSticky" style="width:15px;height:15px;accent-color:var(--primary);">
+                    Ghim thành thanh vàng trên mọi tab
+                  </label>
+                </div>
+                <div class="btn-row" style="gap:5px;">
+                  <button type="button" id="btn-qn-voice" class="btn btn-sm" data-action="voice-quick-note" title="Đọc giọng nói tiếng Việt">${icon("i-mic", "icon-sm")} Nói</button>
+                  <button type="submit" class="btn btn-sm btn-primary">${icon("i-plus", "icon-sm")} Lưu</button>
+                </div>
               </div>
             </form>
             ${notes.length ? `
@@ -1315,7 +1357,9 @@
                   <div class="check-text text-sm ${n.done ? "done" : ""}">
                     ${n.forTonight ? `<span class="badge badge-warn" style="margin-right:4px;">Tối nay</span>` : ""}
                     ${esc(n.text)}
+                    ${n.createdAt ? `<span class="text-xs muted num" style="margin-left:4px;">(${esc(NK.h.fmtDateTime(n.createdAt))})</span>` : ""}
                   </div>
+                  <button type="button" class="btn btn-xs btn-ghost muted" data-action="qn-to-incident" data-id="${esc(n.id)}" data-refresh-modal="qn" title="Chuyển thành Sự cố">→ Sự cố</button>
                   <button type="button" class="btn btn-xs btn-ghost muted" data-action="delete-quick-note" data-id="${esc(n.id)}" data-refresh-modal="qn">×</button>
                 </div>
               `).join("")}
@@ -1720,8 +1764,8 @@
             </div>
             <div class="grid-3">
               <div class="field">
-                <label>Số tiền *</label>
-                <input type="number" step="any" name="amount" class="input num" value="${Number(exp.amount) || 0}" required>
+                <label>Số tiền (gõ được 200/2) *</label>
+                <input type="text" inputmode="decimal" name="amount" class="input num" value="${Number(exp.amount) || 0}" required>
               </div>
               <div class="field">
                 <label>Tiền tệ</label>
@@ -1732,9 +1776,28 @@
                 <select name="dayIndex" class="select">${tour.days.map((d, i) => `<option value="${i}" ${i === exp.dayIndex ? "selected" : ""}>Ngày ${i + 1}</option>`).join("")}</select>
               </div>
             </div>
-            <div class="field">
-              <label>Nội dung *</label>
-              <input type="text" name="note" class="input" value="${esc(exp.note || "")}" required>
+            <div class="grid-2">
+              <div class="field">
+                <label>Nội dung *</label>
+                <input type="text" name="note" class="input" value="${esc(exp.note || "")}" required>
+              </div>
+              <div class="field">
+                <label>Thẻ phân loại</label>
+                <select name="tag" class="select">
+                  <option value="">-- Không gắn thẻ --</option>
+                  ${(NK.EXPENSE_TAGS || []).map((tg) => `<option value="${esc(tg)}" ${exp.tag === tg ? "selected" : ""}>${esc(tg)}</option>`).join("")}
+                </select>
+              </div>
+            </div>
+            <div class="btn-row" style="gap:12px;margin-bottom:6px;">
+              <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;margin:0;">
+                <input type="checkbox" name="needReimburse" ${exp.needReimburse ? "checked" : ""} style="width:15px;height:15px;accent-color:var(--primary);">
+                <span>Cần công ty hoàn lại</span>
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;margin:0;">
+                <input type="checkbox" name="missingReceipt" ${exp.missingReceipt ? "checked" : ""} style="width:15px;height:15px;accent-color:var(--primary);">
+                <span>Chưa có hóa đơn</span>
+              </label>
             </div>
             <div class="grid-2">
               <div class="field">
@@ -2005,6 +2068,158 @@
     return annotateCtx;
   }
 
+  function openSignboardModal() {
+    const tour = NK.store.getActiveTour();
+    const { esc, icon } = NK.h;
+    const bus = (tour && tour.contacts && tour.contacts.busPlate) || "";
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel" data-stop-propagation="1" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <h2 class="modal-title">Bảng chữ phóng to / Xuất ảnh PNG</h2>
+            <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
+          </div>
+          <div class="modal-body">
+            ${(bus || tour) ? `
+              <div class="chip-group" style="margin-bottom:8px;">
+                ${bus ? `<button type="button" class="chip" data-action="sb-fill" data-val="${esc("Xe: " + bus)}">Biển số: ${esc(bus)}</button>` : ""}
+                <button type="button" class="chip" data-action="sb-fill" data-val="Tập trung tại Cổng chính">Điểm hẹn</button>
+              </div>
+            ` : ""}
+            <div class="field">
+              <label>Nội dung chính (cỡ rất to) *</label>
+              <input type="text" id="sb-title" class="input" placeholder="VD: 京A·88888 / Chờ ở Cổng Đông / Tên khách đón...">
+            </div>
+            <div class="grid-2">
+              <div class="field"><label>Giờ nổi bật (tùy chọn)</label><input type="text" id="sb-time" class="input num" placeholder="VD: 15:30"></div>
+              <div class="field"><label>Ghi chú nhỏ (tùy chọn)</label><input type="text" id="sb-sub" class="input" placeholder="VD: Có mặt trước 10 phút"></div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm" data-action="export-signboard-png">${icon("i-image", "icon-sm")} Tải ảnh PNG</button>
+            <button type="button" class="btn btn-sm btn-primary" data-action="show-signboard-fullscreen">${icon("i-maximize", "icon-sm")} Phóng to</button>
+          </div>
+        </div>
+      </div>
+    `;
+    const inp = document.getElementById("sb-title");
+    if (inp) setTimeout(() => inp.focus(), 40);
+  }
+
+  function openFullscreenSignboard(title, subtitle, time) {
+    const lb = document.getElementById("lightbox-root");
+    if (!lb) return;
+    const { esc } = NK.h;
+    lb.innerHTML = `
+      <div class="address-card-overlay">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:13px;font-weight:700;color:#64748B;text-transform:uppercase;">Bảng thông báo</span>
+          <button type="button" class="btn btn-sm" style="border-color:#0F172A;color:#0F172A;background:#FFF;" data-action="close-lightbox">Đóng</button>
+        </div>
+        <div class="address-card-content">
+          ${time ? `<div style="font-size:clamp(34px,9vw,72px);font-weight:900;color:#DC2626;margin-bottom:10px;">${esc(time)}</div>` : ""}
+          <div class="address-card-local" style="font-size:clamp(30px,8vw,64px);">${esc(title)}</div>
+          ${subtitle ? `<div class="address-card-sub">${esc(subtitle)}</div>` : ""}
+        </div>
+        <div style="text-align:center;font-size:12px;color:#64748B;">Chạm "Đóng" hoặc nhấn ESC để quay lại.</div>
+      </div>
+    `;
+  }
+
+  function openPickPlaceModal() {
+    const places = (NK.store.getState().places || []).slice().sort((a, b) =>
+      String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))
+    );
+    const { esc, icon } = NK.h;
+    const renderItems = (list) => list.length ? list.map((p) => {
+      const tm = NK.STOP_TYPES[p.type] || NK.STOP_TYPES.sight;
+      return `
+        <div class="contact-row" style="cursor:pointer;" data-action="pick-place-apply" data-id="${esc(p.id)}">
+          <div style="min-width:0;flex:1;">
+            <div class="fw-600 text-sm">${esc(p.title)} ${p.city ? `<span class="text-xs muted">(${esc(p.city)})</span>` : ""}</div>
+            <div class="text-xs muted">${esc(tm.label)}${p.localName ? ` · ${esc(p.localName)}` : ""}</div>
+          </div>
+          <span class="btn btn-xs btn-primary">Chọn</span>
+        </div>
+      `;
+    }).join("") : `<p class="text-sm muted" style="text-align:center;">Không tìm thấy điểm nào trong Kho.</p>`;
+
+    modalRoot(true).innerHTML = `
+      <div class="modal-backdrop" data-action="close-secondary-modal">
+        <div class="modal-panel" data-stop-propagation="1" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <h2 class="modal-title">Chọn điểm từ Kho (${places.length})</h2>
+            <button type="button" class="icon-btn" data-action="close-secondary-modal">${icon("i-x")}</button>
+          </div>
+          <div class="modal-body">
+            <input type="search" id="pick-place-search" class="input input-sm" placeholder="Tìm theo tên, thành phố..." style="margin-bottom:8px;">
+            <div id="pick-place-list">${renderItems(places.slice(0, 60))}</div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm" data-action="close-secondary-modal">Đóng</button>
+          </div>
+        </div>
+      </div>
+    `;
+    const inp = document.getElementById("pick-place-search");
+    const box = document.getElementById("pick-place-list");
+    if (inp && box) {
+      inp.addEventListener("input", () => {
+        const q = inp.value.trim().toLowerCase();
+        const f = q ? places.filter((p) => `${p.title} ${p.localName || ""} ${p.city || ""}`.toLowerCase().includes(q)) : places;
+        box.innerHTML = renderItems(f.slice(0, 60));
+      });
+      setTimeout(() => inp.focus(), 40);
+    }
+  }
+
+  function openCompactItineraryModal(dayIndex, allDays) {
+    const tour = NK.store.getActiveTour();
+    if (!tour) return;
+    const { esc, icon } = NK.h;
+    const showAll = Boolean(allDays);
+    const days = showAll ? tour.days.map((d, i) => ({ d, i })) : [{ d: tour.days[dayIndex] || tour.days[0], i: dayIndex || 0 }];
+    const lb = document.getElementById("lightbox-root");
+    if (!lb) return;
+    lb.innerHTML = `
+      <div class="modal-backdrop" data-action="close-lightbox" style="background:rgba(15,23,42,0.75);">
+        <div class="modal-panel modal-lg" data-stop-propagation="1" style="background:#FFFFFF;color:#0F172A;">
+          <div class="modal-header">
+            <div>
+              <h2 class="modal-title" style="color:#0F172A;">${esc(tour.title)}</h2>
+              <div class="text-xs" style="color:#475569;">${tour.departureDate ? `Khởi hành ${esc(NK.h.fmtDateShort(tour.departureDate))} · ` : ""}Chế độ xem gọn (chụp màn hình gửi khách)</div>
+            </div>
+            <div class="btn-row" style="gap:5px;">
+              <button type="button" class="btn btn-xs ${!showAll ? "btn-primary" : ""}" data-action="compact-itin-mode" data-day="${dayIndex || 0}" data-all="0">Ngày này</button>
+              <button type="button" class="btn btn-xs ${showAll ? "btn-primary" : ""}" data-action="compact-itin-mode" data-day="${dayIndex || 0}" data-all="1">Cả tour</button>
+              <button type="button" class="icon-btn" data-action="close-lightbox">${icon("i-x")}</button>
+            </div>
+          </div>
+          <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+            ${days.map(({ d }) => {
+              const stops = (d.stops || []).filter((s) => s.type !== "transit" && s.status !== "moved");
+              return `
+                <div style="border:1px solid #E2E8F0;border-radius:10px;padding:10px 12px;">
+                  <div style="font-weight:700;font-size:14.5px;color:#1E3A5F;margin-bottom:6px;">${esc(d.title)}</div>
+                  ${stops.length ? stops.map((s) => {
+                    const docs = (s.docs || []).filter((x) => x === "Hộ chiếu gốc" || x === "Visa");
+                    return `
+                      <div style="padding:4px 0;border-bottom:1px dashed #E2E8F0;font-size:13.5px;">
+                        ${s.time ? `<strong style="color:#1E3A5F;margin-right:6px;">${esc(s.time)}</strong>` : ""}
+                        <strong>${esc(s.title)}</strong>
+                        ${docs.length ? ` <span style="color:#B91C1C;font-size:11.5px;font-weight:700;">[${esc(docs.join(", "))}]</span>` : ""}
+                      </div>
+                    `;
+                  }).join("") : `<div style="font-size:12.5px;color:#64748B;">Chưa có điểm nào.</div>`}
+                </div>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   NK.modals = {
     closeModal,
     closeAllModals,
@@ -2043,6 +2258,10 @@
     setAnnotateTool,
     setAnnotateColor,
     undoAnnotateStroke,
-    getAnnotateCtx
+    getAnnotateCtx,
+    openSignboardModal,
+    openFullscreenSignboard,
+    openPickPlaceModal,
+    openCompactItineraryModal
   };
 })(window);

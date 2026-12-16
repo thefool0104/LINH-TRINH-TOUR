@@ -5,7 +5,7 @@
   "use strict";
 
   const NK = (global.NK = global.NK || {});
-  const APP_VERSION = "v10";
+  const APP_VERSION = "v11";
 
   const STOP_TYPES = {
     sight: { label: "Tham quan", icon: "i-map-pin", badge: "badge-sight" },
@@ -85,6 +85,10 @@
     "Cấm gậy selfie / flycam",
     "Cấm chụp ảnh"
   ];
+
+  const EXPENSE_TAGS = ["Nước", "Vé", "Ăn uống", "Xe / Gửi xe", "Mua sắm", "Khác"];
+
+  const ROOM_TYPES = ["Double", "Twin (2 giường)", "Triple / Extra bed", "Phòng đơn"];
 
   const DEFAULT_CURRENCIES = ["VND", "RMB", "USD", "THB", "JPY", "KRW", "EUR"];
 
@@ -771,6 +775,164 @@
     return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`;
   }
 
+  function getEmergencyNumbers(tour) {
+    const pf = (tour && tour.finance && tour.finance.primaryForeign) || "VND";
+    const byCur = {
+      RMB: { country: "Trung Quốc", list: [["Công an", "110"], ["Cấp cứu", "120"], ["Cứu hỏa", "119"]] },
+      TWD: { country: "Đài Loan", list: [["Cảnh sát", "110"], ["Cấp cứu / Cứu hỏa", "119"]] },
+      HKD: { country: "Hồng Kông", list: [["Khẩn cấp chung", "999"]] },
+      JPY: { country: "Nhật Bản", list: [["Cảnh sát", "110"], ["Cấp cứu / Cứu hỏa", "119"]] },
+      KRW: { country: "Hàn Quốc", list: [["Cảnh sát", "112"], ["Cấp cứu / Cứu hỏa", "119"]] },
+      THB: { country: "Thái Lan", list: [["Cảnh sát", "191"], ["Cấp cứu", "1669"], ["CS Du lịch", "1155"]] },
+      SGD: { country: "Singapore", list: [["Cảnh sát", "999"], ["Cấp cứu / Cứu hỏa", "995"]] },
+      MYR: { country: "Malaysia", list: [["Khẩn cấp chung", "999"]] },
+      EUR: { country: "Châu Âu", list: [["Khẩn cấp chung", "112"]] },
+      CHF: { country: "Thụy Sĩ", list: [["Khẩn cấp chung", "112"]] },
+      GBP: { country: "Anh", list: [["Khẩn cấp chung", "999"]] },
+      AUD: { country: "Úc", list: [["Khẩn cấp chung", "000"]] },
+      USD: { country: "Mỹ / Canada", list: [["Khẩn cấp chung", "911"]] },
+      CAD: { country: "Mỹ / Canada", list: [["Khẩn cấp chung", "911"]] },
+      VND: { country: "Việt Nam", list: [["Công an", "113"], ["Cấp cứu", "115"], ["Cứu hỏa", "114"]] }
+    };
+    return byCur[pf] || byCur.VND;
+  }
+
+  // Safe, zero-eval arithmetic parser supporting +, -, *, /, (, )
+  function evalSimpleAmount(raw) {
+    if (typeof raw === "number") return isFinite(raw) ? raw : 0;
+    let s = String(raw || "").trim().replace(/\s+/g, "").replace(/[xX×]/g, "*").replace(/÷/g, "/");
+    if (!s) return 0;
+    // Normalize plain Vietnamese thousands separator (e.g. 1.500.000) when no operator present
+    if (/^\d{1,3}(\.\d{3})+$/.test(s)) return Number(s.replace(/\./g, "")) || 0;
+    if (/^\d+,\d{1,2}$/.test(s)) return Number(s.replace(",", ".")) || 0;
+    // Strip thousands dots inside expressions (e.g. 1.500.000/3)
+    s = s.replace(/\d{1,3}(\.\d{3})+(?!\d)/g, (m) => m.replace(/\./g, ""));
+    s = s.replace(/,/g, ".");
+    if (!/^[0-9.+\-*/()]+$/.test(s)) return 0;
+    let pos = 0;
+    const parseExpr = () => {
+      let val = parseTerm();
+      while (pos < s.length && (s[pos] === "+" || s[pos] === "-")) {
+        const op = s[pos++];
+        const r = parseTerm();
+        val = op === "+" ? val + r : val - r;
+      }
+      return val;
+    };
+    const parseTerm = () => {
+      let val = parseFactor();
+      while (pos < s.length && (s[pos] === "*" || s[pos] === "/")) {
+        const op = s[pos++];
+        const r = parseFactor();
+        if (op === "*") val *= r;
+        else val = r === 0 ? NaN : val / r;
+      }
+      return val;
+    };
+    const parseFactor = () => {
+      if (s[pos] === "+") { pos++; return parseFactor(); }
+      if (s[pos] === "-") { pos++; return -parseFactor(); }
+      if (s[pos] === "(") {
+        pos++;
+        const val = parseExpr();
+        if (s[pos] !== ")") return NaN;
+        pos++;
+        return val;
+      }
+      const start = pos;
+      let dots = 0;
+      while (pos < s.length && ((s[pos] >= "0" && s[pos] <= "9") || s[pos] === ".")) {
+        if (s[pos] === ".") dots++;
+        pos++;
+      }
+      if (start === pos || dots > 1) return NaN;
+      return parseFloat(s.slice(start, pos));
+    };
+    const res = parseExpr();
+    if (pos !== s.length || !isFinite(res)) return 0;
+    return Math.round(res * 100) / 100;
+  }
+
+  function generateNoticeCardPng(opts) {
+    if (typeof document === "undefined") return "";
+    const o = opts || {};
+    const canvas = document.createElement("canvas");
+    canvas.width = 1080;
+    canvas.height = 1080;
+    const ctx = canvas.getContext && canvas.getContext("2d");
+    if (!ctx) return "";
+    // Background
+    ctx.fillStyle = "#F8FAFC";
+    ctx.fillRect(0, 0, 1080, 1080);
+    // Header bar
+    ctx.fillStyle = "#1E3A5F";
+    ctx.fillRect(0, 0, 1080, 190);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "700 34px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(String(o.header || "THÔNG BÁO ĐOÀN").slice(0, 44).toUpperCase(), 540, 108);
+    if (o.tourTitle) {
+      ctx.fillStyle = "#CBD5E1";
+      ctx.font = "500 26px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillText(String(o.tourTitle).slice(0, 56), 540, 152);
+    }
+    // Helper wrap text
+    const wrap = (text, maxW, maxLines) => {
+      const paras = String(text || "").split(/\r?\n/);
+      const out = [];
+      for (const p of paras) {
+        const words = p.trim().split(/\s+/).filter(Boolean);
+        if (!words.length) { out.push(""); continue; }
+        let line = words[0];
+        for (let i = 1; i < words.length; i++) {
+          const test = line + " " + words[i];
+          if (ctx.measureText(test).width <= maxW) line = test;
+          else { out.push(line); line = words[i]; }
+        }
+        out.push(line);
+      }
+      return out.slice(0, maxLines);
+    };
+    let y = 290;
+    if (o.time) {
+      ctx.fillStyle = "#DC2626";
+      ctx.font = "800 92px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillText(String(o.time), 540, y);
+      y += 90;
+    }
+    const mainText = String(o.title || "");
+    const fontSize = mainText.length > 60 ? 44 : mainText.length > 26 ? 60 : 78;
+    ctx.fillStyle = "#0F172A";
+    ctx.font = `800 ${fontSize}px -apple-system, BlinkMacSystemFont, sans-serif`;
+    const titleLines = wrap(mainText, 920, 5);
+    titleLines.forEach((ln) => {
+      ctx.fillText(ln, 540, y);
+      y += Math.round(fontSize * 1.24);
+    });
+    if (o.subtitle) {
+      y += 18;
+      ctx.fillStyle = "#334155";
+      ctx.font = "500 34px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.textAlign = o.leftAlignBody ? "left" : "center";
+      const subLines = wrap(o.subtitle, 900, 12);
+      subLines.forEach((ln) => {
+        if (y < 930) {
+          ctx.fillText(ln, o.leftAlignBody ? 90 : 540, y);
+          y += 46;
+        }
+      });
+      ctx.textAlign = "center";
+    }
+    // Footer
+    ctx.fillStyle = "#E2E8F0";
+    ctx.fillRect(0, 970, 1080, 110);
+    ctx.fillStyle = "#1E3A5F";
+    ctx.font = "700 30px -apple-system, BlinkMacSystemFont, sans-serif";
+    const foot = [o.busPlate ? `Xe: ${o.busPlate}` : "", o.footer || "Nhật ký HDV"].filter(Boolean).join("  ·  ");
+    ctx.fillText(foot.slice(0, 60), 540, 1036);
+    try { return canvas.toDataURL("image/png"); } catch (_) { return ""; }
+  }
+
   function createEmptyStop(type, partial) {
     const base = {
       id: uid("st"),
@@ -823,6 +985,9 @@
       terminal: "",
       flightGate: "",
       flightBelt: "",
+      flightPnr: "",
+      flightCheckinClose: "",
+      flightBoarding: "",
       aircraftMaker: "",
       aircraftModel: "",
       baggage: "",
@@ -1156,6 +1321,8 @@
   NK.HOTEL_PHOTO_CHECKS = HOTEL_PHOTO_CHECKS;
   NK.PIN_LABEL_OPTIONS = PIN_LABEL_OPTIONS;
   NK.RULE_TAG_OPTIONS = RULE_TAG_OPTIONS;
+  NK.EXPENSE_TAGS = EXPENSE_TAGS;
+  NK.ROOM_TYPES = ROOM_TYPES;
   NK.DEFAULT_CURRENCIES = DEFAULT_CURRENCIES;
   NK.EXTRA_CURRENCY_PRESETS = EXTRA_CURRENCY_PRESETS;
   NK.CURRENCY_LABELS = CURRENCY_LABELS;
@@ -1200,6 +1367,9 @@
     generateIcs,
     csvEscape,
     formatBytes,
+    getEmergencyNumbers,
+    evalSimpleAmount,
+    generateNoticeCardPng,
     createEmptyStop,
     guessStopType,
     parseTextItinerary,

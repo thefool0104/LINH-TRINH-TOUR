@@ -69,6 +69,11 @@
       if (stop.flightGate || stop.flightBelt) {
         b.push(`<span class="badge badge-primary">${esc([stop.flightGate ? `Gate ${stop.flightGate}` : "", stop.flightBelt ? `Belt ${stop.flightBelt}` : ""].filter(Boolean).join(" · "))}</span>`);
       }
+      if (stop.flightPnr) {
+        b.push(`<button type="button" class="badge badge-primary" data-action="copy-text-val" data-val="${esc(stop.flightPnr)}" title="Bấm để copy mã đặt chỗ (PNR)">PNR: ${esc(stop.flightPnr)}</button>`);
+      }
+      if (stop.flightCheckinClose) b.push(`<span class="badge">Đóng quầy: ${esc(stop.flightCheckinClose)}</span>`);
+      if (stop.flightBoarding) b.push(`<span class="badge">Boarding: ${esc(stop.flightBoarding)}</span>`);
       if (stop.baggageChecked || stop.baggageCarry) {
         b.push(`<span class="badge">${esc([stop.baggageChecked ? `KG: ${stop.baggageChecked}` : "", stop.baggageCarry ? `XT: ${stop.baggageCarry}` : ""].filter(Boolean).join(" · "))}</span>`);
       }
@@ -184,6 +189,7 @@
               <button type="button" class="btn btn-sm" style="min-width:40px;padding:0 10px;" data-action="move-stop" data-day="${dayIndex}" data-index="${stopIndex}" data-dir="-1" ${stopIndex === 0 ? "disabled" : ""} aria-label="Đưa lên">↑</button>
               <button type="button" class="btn btn-sm" style="min-width:40px;padding:0 10px;" data-action="move-stop" data-day="${dayIndex}" data-index="${stopIndex}" data-dir="1" ${stopIndex === dayStopsLen - 1 ? "disabled" : ""} aria-label="Đưa xuống">↓</button>
             </div>
+            ${stop.planB ? `<button type="button" class="btn btn-xs btn-soft" data-action="swap-to-planb" data-day="${dayIndex}" data-stop="${esc(stop.id)}" title="Đổi sang phương án dự phòng: ${esc(stop.planB)}">→ Plan B</button>` : ""}
             ${dayCount > 1 ? `
               <div style="display:flex;align-items:center;gap:6px;min-width:0;">
                 <label class="text-xs muted" style="white-space:nowrap;" for="mv-${esc(stop.id)}">Chuyển sang:</label>
@@ -279,6 +285,14 @@
     const postList = (tour.checklists && tour.checklists.post) || [];
     const postDone = postList.filter((x) => x.done).length;
 
+    const readyItems = [
+      { lbl: `Checklist (${preDone}/${preList.length})`, ok: preList.length > 0 && preDone === preList.length },
+      { lbl: `Nhóm (${(tour.groups || []).length})`, ok: (tour.groups || []).length > 0 },
+      { lbl: "Tiền mang đi", ok: fin.startVnd > 0 },
+      { lbl: "Đồng bộ mây", ok: Boolean(NK.sync && NK.sync.isSignedIn && NK.sync.isSignedIn()) }
+    ];
+    const readyCount = readyItems.filter((x) => x.ok).length;
+
     // Real-date countdown bar
     let dateBarHtml = "";
     if (sched.phase === "upcoming") {
@@ -286,8 +300,11 @@
         <div class="date-status-bar upcoming">
           <div>
             ${icon("i-calendar", "icon-sm")}
-            <strong>Hôm nay ${esc(sched.todayStr)}</strong> · <strong>${esc(sched.label)}</strong> (${esc(sched.depStr)})
+            <strong>Hôm nay ${esc(sched.todayStr)}</strong> · <strong>${esc(sched.label)}</strong> (${esc(sched.depStr)}) · <span class="num">${readyCount}/4 sẵn sàng</span>
             <div class="text-xs" style="opacity:0.9;margin-top:2px;">Đang xem trước <strong>Ngày ${dayIdx + 1}</strong> để chuẩn bị — chưa đến ngày khởi hành.</div>
+            <div class="readiness-row">
+              ${readyItems.map((it) => `<span class="readiness-chip ${it.ok ? "done" : ""}">${it.ok ? "✓" : "○"} ${esc(it.lbl)}</span>`).join("")}
+            </div>
           </div>
           <button type="button" class="btn btn-xs" style="background:var(--surface);color:var(--text);" data-action="go-ops-checklist" data-stage="pre">
             Checklist Trước tour (${preDone}/${preList.length})
@@ -373,6 +390,13 @@
           </div>
         ` : ""}
 
+        ${tour.groupPhotoPlan && !tour.groupPhotoPlan.done && tour.groupPhotoPlan.note && Number(tour.groupPhotoPlan.dayIndex) === dayIdx ? `
+          <div class="alert-strip info" style="justify-content:space-between;align-items:center;">
+            <div>${icon("i-camera", "icon-sm")} <strong>Ảnh đoàn (nhớ mang Banner!):</strong> ${esc(tour.groupPhotoPlan.note)}</div>
+            <button type="button" class="btn btn-xs btn-primary" data-action="toggle-group-photo-done">Đã chụp</button>
+          </div>
+        ` : ""}
+
         ${tomorrowDoc ? `
           <div class="alert-strip danger">
             ${icon("i-shield", "icon-sm")}
@@ -440,12 +464,37 @@
 
         <div class="tool-tile">
           <div class="tool-tile-label">${icon("i-message", "icon-sm")} Dặn khách</div>
-          <div class="text-xs muted" style="flex:1;">Ghép sẵn lịch &amp; giấy tờ gửi nhóm Zalo.</div>
-          <button type="button" class="btn btn-sm btn-soft" data-action="open-zalo-brief" data-day="${Math.min(dayIdx + 1, tour.days.length - 1)}">
-            Soạn tin ngày mai
-          </button>
+          <div class="text-xs muted" style="flex:1;">Ghép sẵn lịch &amp; bảng chữ phóng to.</div>
+          <div class="btn-row" style="gap:4px;">
+            <button type="button" class="btn btn-xs btn-soft" style="flex:1;" data-action="open-zalo-brief" data-day="${Math.min(dayIdx + 1, tour.days.length - 1)}">Tin Zalo</button>
+            <button type="button" class="btn btn-xs" data-action="open-signboard-modal" title="Phóng to chữ / Xuất ảnh PNG">${icon("i-maximize", "icon-sm")} Chữ to</button>
+          </div>
         </div>
       </div>
+
+      <!-- 2b. Bus Card (#18) -->
+      ${(() => {
+        const c = tour.contacts || {};
+        const busCached = c.busPhotoId ? NK.db.getCachedPhoto(c.busPhotoId) : null;
+        return `
+          <section class="card card-tight" style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+              ${c.busPhotoId ? `<img ${busCached ? `src="${busCached}" data-loaded="${esc(c.busPhotoId)}"` : ""} data-photo-id="${esc(c.busPhotoId)}" alt="Xe đoàn" style="width:40px;height:40px;border-radius:6px;object-fit:cover;cursor:pointer;border:1px solid var(--border);flex-shrink:0;" data-action="open-lightbox" data-caption="${esc("Xe đoàn" + (c.busPlate ? " · " + c.busPlate : ""))}">` : `${icon("i-route", "icon-sm")}`}
+              <div style="min-width:0;">
+                <div class="text-sm fw-600" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Xe đoàn: ${esc(c.busPlate || "(chưa ghi biển số)")}</div>
+                <div class="text-xs muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.driverName || "Chưa có tên tài xế")}${c.driverPhone ? ` · ${esc(c.driverPhone)}` : ""}</div>
+              </div>
+            </div>
+            <div class="btn-row" style="gap:4px;flex-shrink:0;">
+              <label class="btn btn-xs" style="cursor:pointer;" title="Chụp biển số xe hoặc vị trí bãi đỗ">
+                ${icon("i-camera", "icon-sm")} ${c.busPhotoId ? "Đổi ảnh" : "Bãi xe"}
+                <input type="file" accept="image/*" capture="environment" class="sr-only" data-action="upload-bus-photo">
+              </label>
+              ${c.driverPhone ? `<a class="btn btn-xs btn-primary" href="tel:${esc(c.driverPhone.replace(/\s+/g, ""))}">${icon("i-phone", "icon-sm")} Gọi</a>` : `<button type="button" class="btn btn-xs btn-ghost" data-action="open-edit-contacts">Nhập</button>`}
+            </div>
+          </section>
+        `;
+      })()}
 
       <!-- 3. Quick Notes / Tonight Reminders -->
       ${pendingNotes.length ? `
@@ -460,7 +509,9 @@
               <div class="check-text text-sm">
                 ${n.forTonight ? `<span class="badge badge-warn" style="margin-right:4px;">Dặn tối nay</span>` : ""}
                 ${esc(n.text)}
+                ${n.createdAt ? `<span class="text-xs muted num" style="margin-left:4px;">(${esc(NK.h.formatHmFromDate(n.createdAt))})</span>` : ""}
               </div>
+              <button type="button" class="btn btn-xs btn-ghost muted" data-action="qn-to-incident" data-id="${esc(n.id)}" title="Chuyển thành Sự cố">→ Sự cố</button>
               <button type="button" class="btn btn-xs btn-ghost muted" data-action="delete-quick-note" data-id="${esc(n.id)}" title="Xóa">×</button>
             </div>
           `).join("")}
@@ -508,6 +559,21 @@
           ${callRow("Điều hành công ty", c.operatorName, c.operatorPhone)}
           ${callRow("Local Guide", c.localGuideName, c.localGuidePhone)}
           ${callRow("Lễ tân khách sạn đang ở", c.hotelName, c.hotelPhone)}
+          ${(c.embassyPhone || c.insuranceHotline || c.insurancePolicy) ? `
+            <div class="divider"></div>
+            ${c.embassyPhone ? callRow("Đại sứ quán / Lãnh sự quán", "Đường dây nóng", c.embassyPhone) : ""}
+            ${(c.insuranceHotline || c.insurancePolicy) ? callRow("Bảo hiểm du lịch", c.insurancePolicy ? `Mã HĐ: ${c.insurancePolicy}` : "Hotline", c.insuranceHotline) : ""}
+          ` : ""}
+          ${(() => {
+            const em = NK.h.getEmergencyNumbers(tour);
+            return `
+              <div class="divider"></div>
+              <div class="text-xs muted fw-700" style="margin-bottom:6px;">Số khẩn cấp — ${esc(em.country)}</div>
+              <div class="btn-row" style="gap:6px;">
+                ${em.list.map(([lbl, num]) => `<a class="btn btn-xs" href="tel:${esc(num)}">${icon("i-phone", "icon-sm")} ${esc(lbl)}: <strong>${esc(num)}</strong></a>`).join("")}
+              </div>
+            `;
+          })()}
         </section>
       `;
     }
@@ -655,6 +721,9 @@
           </button>
           <button type="button" class="btn btn-sm" data-action="open-zalo-brief" data-day="${dayIdx}">
             ${icon("i-message", "icon-sm")} Tin Zalo
+          </button>
+          <button type="button" class="btn btn-sm" data-action="open-compact-itinerary" data-day="${dayIdx}" title="Xem lịch trình siêu gọn để chụp màn hình gửi khách">
+            ${icon("i-maximize", "icon-sm")} Xem gọn
           </button>
         </div>
         ${ui.reorderMode ? `

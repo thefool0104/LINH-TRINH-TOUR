@@ -14,10 +14,14 @@
     itineraryPanel: "", // "" | "contacts" | "flights" | "docs"
     expenseCat: "tour", // tour | personal | income
     expensePayMethod: "cash", // cash | digital
+    expenseTag: "",
     expenseIsAdvance: false,
-    expenseFilter: "all", // all | tour | personal | income | advance | photos
+    expenseNeedReimburse: false,
+    expenseMissingReceipt: false,
+    expenseFilter: "all", // all | tour | personal | income | advance | reimburse | photos
     expenseDayFilter: "all", // all | active
     groupCheckMode: "board", // board | roomCard | passport
+    readOnlyLock: false,
     financeDetailsOpen: false,
     pendingExpensePhotoId: null,
     kbTypeFilter: "all",
@@ -545,6 +549,24 @@
     return true;
   }
 
+  function swapStopToPlanB(tour, dayIndex, stopId) {
+    const day = tour && tour.days && tour.days[dayIndex];
+    const st = day && day.stops.find((x) => x.id === stopId);
+    if (!st || !st.planB || !st.planB.trim()) return false;
+    const oldTitle = st.title || "";
+    st.title = st.planB.trim();
+    st.planB = oldTitle;
+    st.isPlanB = !st.isPlanB;
+    tour.changeLog = tour.changeLog || [];
+    tour.changeLog.unshift({
+      id: NK.h.uid("cl"),
+      at: new Date().toISOString(),
+      text: `Đổi "${oldTitle}" → Plan B "${st.title}" (${day.title})`,
+      reason: ""
+    });
+    return true;
+  }
+
   function moveStopToDay(tour, fromDayIdx, stopIndex, toDayIdx, reason) {
     if (fromDayIdx === toDayIdx) return false;
     const fromDay = tour.days[fromDayIdx];
@@ -667,12 +689,16 @@
     let digitalOutVnd = 0;
     let digitalInVnd = 0;
     let advancePendingVnd = 0;
+    let reimbursePendingVnd = 0;
+    let reimbursePendingCount = 0;
+    let missingReceiptCount = 0;
     const byCurTour = {};
     const byCurPersonal = {};
     const byCurIncome = {};
     const byCurToday = {};
     const byCurDigitalOut = {};
     const byCurAdvancePending = {};
+    const byTagVnd = {};
     const cashOutByCur = {};
     const cashInByCur = {};
 
@@ -685,6 +711,14 @@
       const cur = e.currency || "VND";
       const vnd = toVnd(amt, cur, rates);
       const isDigital = e.payMethod === "digital";
+      if (e.needReimburse && !e.reimbursed) {
+        reimbursePendingVnd += vnd;
+        reimbursePendingCount++;
+      }
+      if (e.missingReceipt && !e.photoId) missingReceiptCount++;
+      if (e.tag && !e.isAdvance && e.category !== "income") {
+        byTagVnd[e.tag] = (byTagVnd[e.tag] || 0) + vnd;
+      }
       if (e.isAdvance) {
         if (!e.advanceSettled) {
           advancePendingVnd += vnd;
@@ -756,12 +790,16 @@
     const declaredIncomeVnd = (Number(f.incomeFeeVnd) || 0) + (Number(f.incomeTipVnd) || 0) + (Number(f.incomeOtherVnd) || 0);
     const netAfterPersonalVnd = declaredIncomeVnd - personalOutVnd;
     const rawWalletDeltaVnd = hasEndCash ? (endVnd - startVnd) : null;
+    const companyAdvanceVnd = sumCashBagVnd(f.companyAdvance, rates);
+    const personalStartVnd = startVnd - companyAdvanceVnd;
 
     return {
       rates,
       primaryForeign: pf,
       bagCurrencies,
       startVnd,
+      companyAdvanceVnd,
+      personalStartVnd,
       endVnd,
       hasEndCash,
       tourOutVnd,
@@ -773,12 +811,16 @@
       digitalOutVnd,
       digitalInVnd,
       advancePendingVnd,
+      reimbursePendingVnd,
+      reimbursePendingCount,
+      missingReceiptCount,
       byCurTour,
       byCurPersonal,
       byCurIncome,
       byCurToday,
       byCurDigitalOut,
       byCurAdvancePending,
+      byTagVnd,
       expectedEndVnd,
       cashDiffVnd,
       perCurrencyCash,
@@ -900,7 +942,7 @@
     const rates = getEffectiveRates(t);
     const catLabel = { tour: "Chi Doan", personal: "Ca nhan", income: "Khoan Thu" };
     const groups = t.groups || [];
-    const header = ["Ngay", "Gio", "Loai", "Noi dung", "So tien", "Loai tien", "Ty gia VND", "Quy doi VND", "Phuong thuc", "Ung ho", "Trang thai ung ho", "Nhom ung ho"];
+    const header = ["Ngay", "Gio", "Loai", "The", "Noi dung", "So tien", "Loai tien", "Ty gia VND", "Quy doi VND", "Phuong thuc", "Ung ho", "Trang thai ung ho", "Nhom ung ho", "Can hoan CTy", "Chua co HD"];
     const rows = [header.map(csv).join(",")];
     const list = ((t.finance && t.finance.expenses) || []).slice().sort((a, b) =>
       String(a.createdAt || "").localeCompare(String(b.createdAt || ""))
@@ -916,6 +958,7 @@
         dayLbl,
         hm,
         e.isAdvance ? "Ung ho" : (catLabel[e.category] || e.category || ""),
+        e.tag || "",
         e.note || "",
         Number(e.amount) || 0,
         cur,
@@ -924,10 +967,66 @@
         e.payMethod === "digital" ? "Vi dien tu / The" : "Tien mat",
         e.isAdvance ? "Co" : "Khong",
         e.isAdvance ? (e.advanceSettled ? "Da thu lai" : "Chua thu") : "",
-        grp
+        grp,
+        e.needReimburse ? (e.reimbursed ? "Da hoan" : "Can hoan") : "",
+        (e.missingReceipt && !e.photoId) ? "Thieu HD" : ""
       ].map(csv).join(","));
     }
     return "\uFEFF" + rows.join("\r\n");
+  }
+
+  function formatTipOptionSummaryCopy(tour) {
+    const t = tour || getActiveTour();
+    if (!t) return "";
+    const h = NK.h;
+    const rates = getEffectiveRates(t);
+    const groups = t.groups || [];
+    const tc = t.tipConfig || { ratePerPax: 0, currency: "USD", paidDriver: 0, paidLocal: 0 };
+    const cur = tc.currency || "USD";
+    const getTip = (g) => (g.tipAmount !== undefined && g.tipAmount !== null && g.tipAmount !== "") ? Number(g.tipAmount) : (Number(g.pax) || 0) * (Number(tc.ratePerPax) || 0);
+    const exp = groups.reduce((s, g) => s + getTip(g), 0);
+    const col = groups.filter((g) => g.tipPaid).reduce((s, g) => s + getTip(g), 0);
+    const rem = Math.max(0, exp - col);
+    const my = col - (Number(tc.paidDriver) || 0) - (Number(tc.paidLocal) || 0);
+    const toV = (a, c) => c !== "VND" && rates[c] ? ` (≈ ${h.fmtMoney(a * Number(rates[c]), "VND")})` : "";
+    const lines = [
+      `ĐỐI CHIẾU TIP & OPTION — ${t.title}`,
+      "",
+      `[TIỀN TIP (${cur})]`,
+      `- Đã thu: ${h.fmtMoney(col, cur)}${toV(col, cur)} · Chưa thu: ${h.fmtMoney(rem, cur)}`,
+      `- Đã chia Tài xế: ${h.fmtMoney(tc.paidDriver || 0, cur)} · Local Guide: ${h.fmtMoney(tc.paidLocal || 0, cur)}`,
+      `- Còn của mình: ${h.fmtMoney(my, cur)}${toV(my, cur)}`
+    ];
+    if ((t.options || []).length) {
+      lines.push("", "[OPTION TOUR]");
+      for (const opt of t.options) {
+        let j = 0; let p = 0;
+        groups.forEach((g) => {
+          const en = opt.entries && opt.entries[g.id];
+          if (en && en.joined) { j += Number(en.pax) || 0; if (en.paid) p += Number(en.pax) || 0; }
+        });
+        const rev = p * (Number(opt.sellPrice) || 0);
+        const cost = j * (Number(opt.costPrice) || 0);
+        const diff = rev - cost;
+        const oc = opt.currency || "RMB";
+        lines.push(`- ${opt.name}: ĐK ${j} kh, đã thu ${p}/${j} · Thu ${h.fmtMoney(rev, oc)} · Gốc ${h.fmtMoney(cost, oc)} · Chênh ${h.fmtMoney(diff, oc)}${toV(diff, oc)}`);
+      }
+    }
+    return lines.join("\n");
+  }
+
+  function formatBoardingStatusCopy(tour) {
+    const t = tour || getActiveTour();
+    if (!t) return "";
+    const groups = t.groups || [];
+    const active = getActivePax(t);
+    const split = getSplitPax(t);
+    const boarded = groups.filter((g) => g.boarded && !g.splitOff).reduce((s, g) => s + (Number(g.pax) || 0), 0);
+    const missing = groups.filter((g) => !g.boarded && !g.splitOff);
+    const splitTxt = split ? ` (${split} tách đoàn)` : "";
+    if (!missing.length) return `Đủ ${boarded}/${active} khách${splitTxt}.`;
+    const list = missing.map((g) => `${g.name} (${g.pax || 0} kh${g.phone ? " – " + g.phone : ""})`).join("; ");
+    return `Đã lên ${boarded}/${active} khách${splitTxt} — Còn thiếu ${active - boarded}: ${list}.`;
   }
 
   function formatCurMap(map) {
@@ -1268,6 +1367,7 @@
   function collectTourPhotoIds(tour) {
     if (!tour) return [];
     const ids = new Set();
+    if (tour.contacts && tour.contacts.busPhotoId) ids.add(tour.contacts.busPhotoId);
     (tour.quickDocs || []).forEach((p) => { if (p && p.id) ids.add(p.id); });
     (tour.incidents || []).forEach((inc) => (inc.photos || []).forEach((p) => { if (p && p.id) ids.add(p.id); }));
     ((tour.finance && tour.finance.expenses) || []).forEach((e) => { if (e && e.photoId) ids.add(e.photoId); });
@@ -1280,6 +1380,7 @@
     if (!s) return [];
     const ids = new Set();
     for (const t of (s.tours || [])) {
+      if (t.contacts && t.contacts.busPhotoId) ids.add(t.contacts.busPhotoId);
       (t.quickDocs || []).forEach((p) => ids.add(p.id));
       (t.incidents || []).forEach((inc) => (inc.photos || []).forEach((p) => ids.add(p.id)));
       ((t.finance && t.finance.expenses) || []).forEach((e) => { if (e.photoId) ids.add(e.photoId); });
@@ -1686,6 +1787,7 @@
     moveStopToDay,
     shiftDayTimes,
     swapDays,
+    swapStopToPlanB,
     computeItineraryDiff,
     getTourCurrencies,
     getBagCurrencies,
@@ -1696,6 +1798,8 @@
     getGroupCollections,
     getUnpaidTipOptionSummary,
     generateExpensesCsv,
+    formatTipOptionSummaryCopy,
+    formatBoardingStatusCopy,
     formatCurMap,
     formatStopCopy,
     formatIncidentCopy,
