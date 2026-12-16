@@ -14,5 +14,25 @@
       "type": "image/svg+xml",
       "purpose": "any maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Ghi chi tiêu nhanh",
+      "short_name": "Chi tiêu",
+      "url": "./index.html?shortcut=finance",
+      "icons": [{ "src": "./icon.svg", "sizes": "any" }]
+    },
+    {
+      "name": "Lịch hôm nay",
+      "short_name": "Hôm nay",
+      "url": "./index.html?shortcut=today",
+      "icons": [{ "src": "./icon.svg", "sizes": "any" }]
+    },
+    {
+      "name": "Điểm danh đoàn",
+      "short_name": "Điểm danh",
+      "url": "./index.html?shortcut=groups",
+      "icons": [{ "src": "./icon.svg", "sizes": "any" }]
+    }
   ]
 }

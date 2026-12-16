@@ -76,6 +76,10 @@
           <div class="btn-row" style="justify-content:space-between;margin-top:4px;font-size:11.5px;color:var(--text-muted);">
             <div class="btn-row" style="gap:5px;">
               <span>${icon("i-camera", "icon-sm")} ${(p.photos || []).length}</span>
+              ${(() => {
+                const vs = NK.store.getPlaceVisitStats(p);
+                return vs.count > 0 ? `<span class="badge" style="font-size:10.5px;padding:1px 6px;">Đi ${vs.count} lần</span>` : "";
+              })()}
               ${maps.isPinned ? `<span class="badge badge-success" style="font-size:10.5px;padding:1px 6px;">${icon("i-map-pin", "icon-sm")} ${maps.pinCount} ghim</span>` : ""}
               ${maps.google ? `<a class="btn btn-xs" href="${esc(maps.google)}" target="_blank" rel="noopener">Google</a>` : ""}
               ${maps.amap ? `<a class="btn btn-xs" href="${esc(maps.amap)}" target="_blank" rel="noopener">Amap</a>` : ""}
@@ -140,7 +144,8 @@
               ["hotel", "Khách sạn"],
               ["meal", "Nhà hàng"],
               ["rest", "Trạm dừng"],
-              ["flight", "Chuyến bay"]
+              ["flight", "Chuyến bay"],
+              ["medical", "Y tế / Thuốc"]
             ].map(([k, lbl]) => `
               <button type="button" class="chip ${ui.kbTypeFilter === k ? "selected" : ""}" data-action="kb-type" data-val="${k}">${lbl}</button>
             `).join("")}
@@ -164,6 +169,34 @@
       </section>
 
       ${bodyHtml}
+
+      <!-- Souvenir / specialty reference prices (#77) -->
+      ${(() => {
+        const list = state.souvenirPrices || [];
+        return `
+          <details class="fold" style="margin-top:12px;">
+            <summary>
+              <span>${icon("i-bookmark", "icon-sm")} <strong>Giá đặc sản / Quà tham khảo</strong> <span class="text-xs muted">· ${list.length} mục</span></span>
+            </summary>
+            <div class="fold-body" style="padding-top:8px;">
+              <form class="grid-3" data-action="add-souvenir-form" style="margin-bottom:8px;gap:6px;">
+                <input type="text" name="name" class="input input-sm" placeholder="VD: Chà là đỏ siêu thị" required>
+                <input type="text" name="price" class="input input-sm" placeholder="VD: ~25 RMB / gói" required>
+                <div class="input-group" style="gap:4px;">
+                  <input type="text" name="city" class="input input-sm" placeholder="TP (VD: Bắc Kinh)">
+                  <button type="submit" class="btn btn-sm btn-primary">+ Thêm</button>
+                </div>
+              </form>
+              ${list.length ? list.map((it) => `
+                <div class="contact-row">
+                  <div class="text-sm"><strong>${esc(it.name)}</strong> — <span class="num">${esc(it.price)}</span>${it.city ? ` <span class="badge">${esc(it.city)}</span>` : ""}</div>
+                  <button type="button" class="btn btn-xs btn-ghost muted" data-action="delete-souvenir" data-id="${esc(it.id)}" title="Xóa">×</button>
+                </div>
+              `).join("") : `<p class="text-xs muted" style="margin:0;">Ghi chú giá quà/đặc sản tham khảo để trả lời khách nhanh.</p>`}
+            </div>
+          </details>
+        `;
+      })()}
     `;
   }
 
@@ -174,7 +207,22 @@
     const pr = tour.postReview || { issues: "", lessons: "", vehicleNotes: "", vehicleRating: 0 };
     const md = NK.store.generateTourMarkdown(tour);
 
+    const lessons = NK.store.collectTourLessons(tour);
+
     return `
+      <!-- 0. Auto-gathered Lessons Summary (#48) -->
+      <section class="card" style="border-left:3.5px solid var(--warn, #D97706);">
+        <div class="card-header">
+          <h3 class="card-title">${icon("i-bookmark", "icon-sm")} Tóm tắt Rút kinh nghiệm (${lessons.length})</h3>
+          ${lessons.length ? `<button type="button" class="btn btn-xs" data-action="copy-tour-lessons">${icon("i-copy", "icon-sm")} Copy</button>` : ""}
+        </div>
+        ${lessons.length ? lessons.map((l) => `
+          <div class="text-sm" style="padding:4px 0;border-bottom:1px solid var(--border);">
+            <span class="badge badge-warn" style="margin-right:4px;">${esc(l.source)}</span> ${esc(l.text)}
+          </div>
+        `).join("") : `<p class="text-xs muted" style="margin:0;">Tự gom các bài học từ Sự cố, Tổng kết và các điểm bạn gắn dấu <strong>★ Rút kinh nghiệm</strong>.</p>`}
+      </section>
+
       <!-- 1. Incidents Log -->
       <section class="card">
         <div class="card-header">
@@ -186,6 +234,7 @@
             <div class="btn-row" style="justify-content:space-between;width:100%;">
               <span class="badge badge-danger">${tour.days[inc.dayIndex] ? esc(`Ngày ${inc.dayIndex + 1}`) : "Tour"}</span>
               <div class="btn-row" style="gap:4px;">
+                <button type="button" class="badge ${inc.reportedAt ? "badge-success" : ""}" data-action="toggle-incident-reported" data-id="${esc(inc.id)}" title="Đánh dấu đã báo điều hành">${inc.reportedAt ? `✓ Báo ĐH ${NK.h.formatHmFromDate(inc.reportedAt)}` : "Chưa báo ĐH"}</button>
                 <button type="button" class="btn btn-xs" data-action="copy-incident" data-id="${esc(inc.id)}">${icon("i-copy", "icon-sm")} Copy gửi nhanh</button>
                 <button type="button" class="btn btn-xs btn-ghost muted" data-action="delete-incident" data-id="${esc(inc.id)}">×</button>
               </div>
@@ -344,6 +393,34 @@
           </div>
         `).join("") : `<p class="text-sm muted" style="margin:0;">Lưu SĐT những tài xế chạy tốt, nhân viên nhà hàng nhiệt tình, local guide hoặc phòng khám/nhà thuốc uy tín bạn từng gặp.</p>`}
       </section>
+
+      <!-- Returning / VIP guests (#98) -->
+      ${(() => {
+        const vips = state.vipGuests || [];
+        return `
+          <details class="fold" style="margin-top:12px;">
+            <summary>
+              <span>${icon("i-users", "icon-sm")} <strong>Khách quen / VIP</strong> <span class="text-xs muted">· ${vips.length} khách</span></span>
+            </summary>
+            <div class="fold-body" style="padding-top:8px;">
+              <form class="grid-3" data-action="add-vip-form" style="margin-bottom:8px;gap:6px;">
+                <input type="text" name="name" class="input input-sm" placeholder="Tên khách (VD: Cô Lan)" required>
+                <input type="tel" name="phone" class="input input-sm" placeholder="SĐT (tùy chọn)">
+                <div class="input-group" style="gap:4px;">
+                  <input type="text" name="note" class="input input-sm" placeholder="Sở thích / ghi chú" required>
+                  <button type="submit" class="btn btn-sm btn-primary">+ Thêm</button>
+                </div>
+              </form>
+              ${vips.length ? vips.map((v) => `
+                <div class="contact-row">
+                  <div class="text-sm"><strong>${esc(v.name)}</strong>${v.phone ? ` <span class="text-xs muted num">(${esc(v.phone)})</span>` : ""} — ${esc(v.note)}</div>
+                  <button type="button" class="btn btn-xs btn-ghost muted" data-action="delete-vip" data-id="${esc(v.id)}" title="Xóa">×</button>
+                </div>
+              `).join("") : `<p class="text-xs muted" style="margin:0;">Lưu sở thích khách quen (chỗ ngồi, đồ uống, tuyến từng đi) để gặp lại nhớ ngay.</p>`}
+            </div>
+          </details>
+        `;
+      })()}
     `;
   }
 
@@ -463,7 +540,7 @@
         </div>
         <div class="btn-row" style="justify-content:space-between;">
           <div class="btn-row" style="gap:6px;">
-            <span class="badge badge-primary">Phiên bản ${esc(NK.APP_VERSION || "v11")}</span>
+            <span class="badge badge-primary">Phiên bản ${esc(NK.APP_VERSION || "v12")}</span>
             <button type="button" class="btn btn-xs" data-action="app-force-update">${icon("i-refresh", "icon-sm")} Cập nhật bản mới nhất</button>
           </div>
           <div class="btn-row" style="gap:6px;">
@@ -538,7 +615,7 @@
         </div>
         <div class="text-sm" style="margin-bottom:8px;">
           <div><strong>Tài khoản:</strong> ${esc(sess.user.email || "(đã đăng nhập)")}</div>
-          <div class="text-xs muted" style="margin-top:2px;">${esc(st.message || "Dữ liệu & ảnh tự động đồng bộ an toàn theo tài khoản riêng của bạn.")}</div>
+          <div class="text-xs muted" style="margin-top:2px;">${esc(st.message || "Dữ liệu & ảnh tự động đồng bộ an toàn theo tài khoản riêng của bạn.")}${st.pendingChanges ? ` · <strong>Đang chờ gửi: ${st.pendingChanges} thay đổi</strong>` : " · Đang chờ gửi: 0"}</div>
         </div>
         <div class="btn-row" style="margin-bottom:10px;">
           <button type="button" class="btn btn-sm btn-primary" data-action="sync-now" ${st.state === "syncing" ? "disabled" : ""}>${icon("i-refresh", "icon-sm")} Đồng bộ ngay</button>

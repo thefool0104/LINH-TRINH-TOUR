@@ -1991,6 +1991,70 @@ body.read-only-mode .photo-del-btn {
   background: rgba(21, 128, 61, 0.08);
 }
 
+/* ---------- v12: Timer progress, Medical type, Group detail fold ---------- */
+:root {
+  --type-medical: #0D9488;
+}
+
+.badge-medical {
+  background: rgba(13, 148, 136, 0.12);
+  color: #0F766E;
+  border-color: rgba(13, 148, 136, 0.3);
+}
+
+.stop-card.type-medical {
+  border-left-color: var(--type-medical);
+}
+
+.timer-banner.warn {
+  background: #B45309;
+  color: #FFFFFF;
+}
+
+.timer-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.25);
+  overflow: hidden;
+}
+
+.timer-progress-fill {
+  height: 100%;
+  background: #22C55E;
+  transition: width 0.5s linear, background-color 0.3s;
+}
+
+.timer-banner.warn .timer-progress-fill {
+  background: #FDE047;
+}
+
+.timer-banner.urgent .timer-progress-fill {
+  background: #FCA5A5;
+}
+
+.group-extra-fold {
+  margin-top: 4px;
+  padding-left: 30px;
+}
+
+.group-extra-fold > summary {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  cursor: pointer;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  user-select: none;
+}
+
+.group-extra-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(-6px); }
   to { opacity: 1; transform: translateY(0); }

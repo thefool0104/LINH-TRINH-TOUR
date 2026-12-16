@@ -34,8 +34,10 @@
     contactCityFilter: "all",
     headcountByGroup: false,
     specialGuestsOnly: false,
+    searchScope: "all", // all | tour | places | contacts | finance
     timer: {
       remainingSec: 0,
+      totalSec: 0,
       running: false,
       label: "Tập trung đoàn",
       endAt: 0
@@ -284,19 +286,19 @@
   }
 
   /* ---------- Knowledge Base Matching & Sync ---------- */
-  const KB_TYPES = new Set(["sight", "hotel", "meal", "rest", "flight"]);
+  const KB_TYPES = new Set(["sight", "hotel", "meal", "rest", "flight", "medical"]);
   const KB_FIELDS = [
     "type", "title", "localName", "city", "address", "localAddress", "phone",
     "summary", "docs", "wcTags", "wcNote", "notes", "rules", "ruleTags", "ticketing",
     "hours", "bestTime", "durationAvg", "walkLevel", "elderKids",
     "groupPhotoSpot", "waitCafe", "shoppingTips", "ticketPrices",
-    "seasonNote", "planB", "isPlanB", "shopMinMins",
-    "distanceCenter", "hotelWifi", "hotelBreakfast", "hotelCheckout", "hotelGuestNotes", "pros", "cons", "nearbyEvening",
-    "tasteSpeed", "parkingStaff",
+    "seasonNote", "weather", "planB", "isPlanB", "shopMinMins",
+    "distanceCenter", "hotelWifi", "hotelBreakfast", "hotelCheckout", "hotelFeatures", "hotelGuestNotes", "pros", "cons", "nearbyEvening",
+    "tasteTag", "tasteSpeed", "parkingStaff",
     "airline", "flightNo", "terminal", "aircraftMaker", "aircraftModel",
     "baggage", "baggageChecked", "baggageCarry", "mealType", "mealNote",
     "seatComfort", "seatNote", "flightServices", "flightServiceNote",
-    "businessPerks", "taxRefund",
+    "businessPerks", "taxRefund", "airportProc", "luggageSmoking",
     "rating", "preference", "tags", "gps", "gpsPins"
   ];
 
@@ -709,7 +711,8 @@
     for (const e of (f.expenses || [])) {
       const amt = Number(e.amount) || 0;
       const cur = e.currency || "VND";
-      const vnd = toVnd(amt, cur, rates);
+      const effRate = (cur !== "VND" && Number(e.lockedRate) > 0) ? Number(e.lockedRate) : (cur === "VND" ? 1 : (Number(rates[cur]) || 0));
+      const vnd = amt * effRate;
       const isDigital = e.payMethod === "digital";
       if (e.needReimburse && !e.reimbursed) {
         reimbursePendingVnd += vnd;
@@ -951,7 +954,7 @@
       const dayLbl = (e.dayIndex !== undefined && t.days[e.dayIndex]) ? `Ngay ${e.dayIndex + 1}` : (e.date || "");
       const hm = e.createdAt ? NK.h.formatHmFromDate(e.createdAt) : "";
       const cur = e.currency || "VND";
-      const rate = cur === "VND" ? 1 : (Number(rates[cur]) || 0);
+      const rate = cur === "VND" ? 1 : ((Number(e.lockedRate) > 0 ? Number(e.lockedRate) : Number(rates[cur])) || 0);
       const vnd = Math.round((Number(e.amount) || 0) * rate);
       const grp = e.advanceGroupId ? (groups.find((g) => g.id === e.advanceGroupId) || {}).name || "" : "";
       rows.push([
@@ -1027,6 +1030,108 @@
     if (!missing.length) return `Đủ ${boarded}/${active} khách${splitTxt}.`;
     const list = missing.map((g) => `${g.name} (${g.pax || 0} kh${g.phone ? " – " + g.phone : ""})`).join("; ");
     return `Đã lên ${boarded}/${active} khách${splitTxt} — Còn thiếu ${active - boarded}: ${list}.`;
+  }
+
+  function getPreviousTourRate(cur, excludeTourId) {
+    if (!state || !cur || cur === "VND") return 0;
+    const tours = (state.tours || []).filter((t) => t.id !== excludeTourId).slice().sort((a, b) =>
+      String(b.updatedAt || b.createdAt || "").localeCompare(String(a.updatedAt || a.createdAt || ""))
+    );
+    for (const t of tours) {
+      const r = t.finance && t.finance.rates && Number(t.finance.rates[cur]);
+      if (r > 0) return r;
+    }
+    return 0;
+  }
+
+  function isTourRatesStale(tour) {
+    if (!tour) return false;
+    const ref = (tour.finance && tour.finance.ratesUpdatedAt) || tour.createdAt;
+    if (!ref) return false;
+    const ms = new Date(ref).getTime();
+    if (isNaN(ms)) return false;
+    return (Date.now() - ms) > 30 * 86400000;
+  }
+
+  function getExchangeAverage(tour, cur) {
+    const logs = (tour && Array.isArray(tour.exchangeLogs) ? tour.exchangeLogs : []).filter((x) => x.currency === cur);
+    let totalF = 0; let totalV = 0;
+    logs.forEach((x) => { totalF += Number(x.foreign) || 0; totalV += Number(x.vnd) || 0; });
+    return { count: logs.length, totalForeign: totalF, totalVnd: totalV, avgRate: totalF > 0 ? Math.round((totalV / totalF) * 100) / 100 : 0 };
+  }
+
+  function getSpecialGuestHighlights(tour) {
+    const groups = (tour && tour.groups) || [];
+    return groups.filter((g) => g.note && g.note.trim()).map((g) => ({ name: g.name, note: g.note.trim() }));
+  }
+
+  function getTodayBirthdays(tour, dayIndex) {
+    const groups = (tour && tour.groups) || [];
+    const iso = (tour && tour.departureDate) ? NK.h.addDaysIso(tour.departureDate, dayIndex || 0) : NK.h.todayIso();
+    const parts = String(iso).split("-");
+    if (parts.length !== 3) return [];
+    const dm = `${parts[2]}/${parts[1]}`;
+    const dmAlt = `${parseInt(parts[2], 10)}/${parseInt(parts[1], 10)}`;
+    return groups.filter((g) => {
+      const b = String(g.birthday || "").trim();
+      return b && (b === dm || b === dmAlt);
+    });
+  }
+
+  function getPlaceVisitStats(place) {
+    if (!state || !place) return { count: 0, lastDate: "" };
+    const kT = NK.h.normalizeKey(place.title);
+    const kL = NK.h.normalizeKey(place.localName);
+    let count = 0;
+    let lastDate = "";
+    for (const t of (state.tours || [])) {
+      let hit = false;
+      for (const d of (t.days || [])) {
+        for (const s of (d.stops || [])) {
+          if (s.placeId === place.id || (s.type === place.type && ((kT && NK.h.normalizeKey(s.title) === kT) || (kL && NK.h.normalizeKey(s.localName) === kL)))) {
+            hit = true;
+            break;
+          }
+        }
+        if (hit) break;
+      }
+      if (hit) {
+        count++;
+        const dt = t.departureDate || t.createdAt || "";
+        if (dt && (!lastDate || String(dt) > String(lastDate))) lastDate = dt;
+      }
+    }
+    return { count, lastDate };
+  }
+
+  function collectTourLessons(tour) {
+    if (!tour) return [];
+    const out = [];
+    const pr = tour.postReview || {};
+    if (pr.lessons && pr.lessons.trim()) out.push({ source: "Tổng kết chung", text: pr.lessons.trim() });
+    (tour.incidents || []).forEach((inc) => {
+      if (inc.lesson && inc.lesson.trim()) out.push({ source: `Sự cố (${tour.days[inc.dayIndex] ? `Ngày ${inc.dayIndex + 1}` : "Tour"})`, text: inc.lesson.trim() });
+    });
+    (tour.days || []).forEach((d, di) => {
+      (d.stops || []).forEach((s) => {
+        if (s.isLessonStar || s.preference === "avoid") {
+          const txt = [s.notes, s.cons, s.rules].filter(Boolean).join(" · ") || (s.preference === "avoid" ? "Đánh dấu Cần né" : "Điểm gắn dấu rút kinh nghiệm");
+          out.push({ source: `${s.title} (Ngày ${di + 1})`, text: txt });
+        }
+      });
+    });
+    return out;
+  }
+
+  function isBackupStale(appState) {
+    const s = appState || state;
+    if (!s || s.isSample || !(s.tours && s.tours.length)) return false;
+    if (!s.lastBackupAt) {
+      const oldest = (s.tours || []).map((t) => t.createdAt || "").filter(Boolean).sort()[0];
+      if (!oldest) return false;
+      return (Date.now() - new Date(oldest).getTime()) > 14 * 86400000;
+    }
+    return (Date.now() - new Date(s.lastBackupAt).getTime()) > 14 * 86400000;
   }
 
   function formatCurMap(map) {
@@ -1800,6 +1905,14 @@
     generateExpensesCsv,
     formatTipOptionSummaryCopy,
     formatBoardingStatusCopy,
+    getPreviousTourRate,
+    isTourRatesStale,
+    getExchangeAverage,
+    getSpecialGuestHighlights,
+    getTodayBirthdays,
+    getPlaceVisitStats,
+    collectTourLessons,
+    isBackupStale,
     formatCurMap,
     formatStopCopy,
     formatIncidentCopy,

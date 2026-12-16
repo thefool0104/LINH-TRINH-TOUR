@@ -184,6 +184,7 @@
               <span class="badge ${passportGroups > 0 ? "badge-warn" : "badge-success"}">${passportGroups > 0 ? `Đang giữ HC: ${passportGroups} nhóm (${passportPax} kh)` : "Đã trả hết hộ chiếu"}</span>
             `}
             <button type="button" class="btn btn-xs" data-action="reset-boarding">Bỏ tick hết</button>
+            ${mode === "board" && groups.length > 0 ? `<button type="button" class="btn btn-xs" data-action="save-boarding-round" title="Lưu mốc giờ điểm danh chặng này">Lưu chặng</button>` : ""}
             ${mode === "board" && groups.length > 0 ? `<button type="button" class="btn btn-xs" data-action="copy-boarding-status" title="Copy tình trạng điểm danh gửi Local Guide">${icon("i-copy", "icon-sm")} Copy sĩ số</button>` : ""}
             ${mode === "board" && splitPax > 0 ? `<button type="button" class="btn btn-xs btn-soft" data-action="clear-all-split">Bỏ tách đoàn</button>` : ""}
           </div>
@@ -222,6 +223,32 @@
                   ${g.phone ? `<a class="btn btn-sm" href="tel:${esc(g.phone.replace(/\s+/g, ""))}" title="Gọi đại diện">${icon("i-phone", "icon-sm")}</a>` : ""}
                 </div>
               </div>
+              <details class="group-extra-fold">
+                <summary>
+                  <span>+ Chi tiết</span>
+                  ${g.guestNames ? `<span class="badge">${esc(g.guestNames.slice(0, 22))}${g.guestNames.length > 22 ? "…" : ""}</span>` : ""}
+                  ${g.birthday ? `<span class="badge">SN ${esc(g.birthday)}</span>` : ""}
+                  ${g.zaloJoined ? `<span class="badge badge-success">Zalo ✓</span>` : ""}
+                  ${(g.tags || []).map((tg) => `<span class="badge badge-warn">${esc(tg)}</span>`).join("")}
+                </summary>
+                <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">
+                  <div class="grid-2" style="gap:4px;">
+                    <input type="text" class="input input-sm" value="${esc(g.guestNames || "")}" placeholder="Tên gọi / xưng hô (VD: Anh Hùng – Chị Mai)" data-action="update-group-field" data-id="${esc(g.id)}" data-field="guestNames">
+                    <input type="text" class="input input-sm" value="${esc(g.birthday || "")}" placeholder="Sinh nhật (DD/MM)" data-action="update-group-field" data-id="${esc(g.id)}" data-field="birthday">
+                  </div>
+                  <div class="btn-row" style="gap:10px;font-size:12px;">
+                    <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" ${g.zaloJoined ? "checked" : ""} data-action="toggle-group-flag" data-id="${esc(g.id)}" data-field="zaloJoined"> Đã vào Zalo</label>
+                    <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" ${g.issuedHat ? "checked" : ""} data-action="toggle-group-flag" data-id="${esc(g.id)}" data-field="issuedHat"> Mũ</label>
+                    <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" ${g.issuedTag ? "checked" : ""} data-action="toggle-group-flag" data-id="${esc(g.id)}" data-field="issuedTag"> Thẻ HL</label>
+                    <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" ${g.issuedRain ? "checked" : ""} data-action="toggle-group-flag" data-id="${esc(g.id)}" data-field="issuedRain"> Áo mưa</label>
+                  </div>
+                  <div class="chip-group">
+                    ${(NK.GROUP_TAG_OPTIONS || []).map((tg) => `
+                      <button type="button" class="chip ${(g.tags || []).includes(tg) ? "selected" : ""}" style="font-size:11px;padding:2px 8px;" data-action="toggle-group-tag" data-id="${esc(g.id)}" data-val="${esc(tg)}">${esc(tg)}</button>
+                    `).join("")}
+                  </div>
+                </div>
+              </details>
             </div>
           `;
           }).join("") : `<p class="text-sm muted" style="margin:10px 0;">${ui.specialGuestsOnly ? "Không có nhóm nào ghi chú lưu ý đặc biệt." : "Chưa có nhóm nào. Nhập số nhóm ở trên để tạo nhanh."}</p>`}
@@ -262,6 +289,37 @@
             </div>
           </div>
         </div>
+        <div class="divider"></div>
+        <div class="grid-3" style="gap:6px;">
+          <div class="field">
+            <label>Nước suối còn trên xe</label>
+            <div class="stepper">
+              <button type="button" data-action="adj-water" data-delta="-1">−</button>
+              <span class="fw-700 num" style="min-width:44px;text-align:center;">${Number(tour.waterCount) || 0} chai</span>
+              <button type="button" data-action="adj-water" data-delta="1">+</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>Ghế ưu tiên / say xe</label>
+            <input type="text" class="input input-sm" value="${esc(tour.seatNotes || "")}" placeholder="VD: Hàng 1 cô Hoa (say xe)" data-action="update-tour-note" data-field="seatNotes">
+          </div>
+          <div class="field">
+            <label>Ghép cân hành lý lượt về</label>
+            <input type="text" class="input input-sm" value="${esc(tour.baggagePoolNote || "")}" placeholder="VD: Nhóm 2 dư 8kg → Nhóm 5" data-action="update-tour-note" data-field="baggagePoolNote">
+          </div>
+        </div>
+        ${(tour.boardingHistory || []).length ? `
+          <details class="fold" style="margin-top:8px;">
+            <summary><span class="text-xs fw-600">Lịch sử điểm danh từng chặng (${tour.boardingHistory.length})</span></summary>
+            <div class="fold-body" style="padding-top:6px;">
+              ${tour.boardingHistory.map((h) => `
+                <div class="text-xs" style="padding:3px 0;border-bottom:1px solid var(--border);">
+                  <span class="muted num">${esc(NK.h.fmtDateTime(h.at))}</span> · <strong>${esc(h.label)}</strong>: ${h.boarded}/${h.active} kh${h.split ? ` (${h.split} tách)` : ""}
+                </div>
+              `).join("")}
+            </div>
+          </details>
+        ` : ""}
       </section>
 
       <!-- Held / Lost items (#19) -->
@@ -561,6 +619,7 @@
         <div class="card-header">
           <h2 class="card-title">${icon("i-wallet", "icon-sm")} Sổ chi tiêu &amp; Lãi/Lỗ tour</h2>
           <div class="btn-row" style="gap:5px;">
+            <button type="button" class="btn btn-xs" data-action="open-split-calc-modal" title="Máy tính chia tiền nhanh theo đầu khách">Chia tiền</button>
             <button type="button" class="btn btn-xs" data-action="export-expenses-csv" title="Xuất file Excel / CSV">${icon("i-download", "icon-sm")} CSV</button>
             <button type="button" class="btn btn-xs ${f.settled ? "btn-success" : ""}" data-action="toggle-settled">
               ${f.settled ? `${icon("i-check", "icon-sm")} Đã quyết toán` : "Chưa quyết toán"}
@@ -608,7 +667,7 @@
 
         <!-- Expandable: Opening/Closing Cash, Exchange Rates, Tour Income -->
         <details class="fold" id="finance-details-fold" ${ui.financeDetailsOpen ? "open" : ""}>
-          <summary>Nhập tiền mang đi / ngày về, thu nhập tour &amp; tỷ giá (1 ${esc(pf)} = ${NK.h.fmtNum(fin.rates[pf] || 0)} ₫)</summary>
+          <summary>Nhập tiền mang đi / ngày về, thu nhập tour &amp; tỷ giá (1 ${esc(pf)} = ${NK.h.fmtNum(fin.rates[pf] || 0)} ₫)${store.isTourRatesStale(tour) ? ` <span class="badge badge-warn" style="margin-left:4px;">Tỷ giá >30 ngày</span>` : ""}</summary>
           <div class="fold-body" style="padding-top:10px;">
             <div class="grid-2">
               <div>
@@ -645,6 +704,11 @@
               </div>
             </details>
 
+            <div class="field" style="margin-top:8px;">
+              <label>Tiền mặt cần cầm ra khỏi két sắt sáng Ngày ${tour.activeDayIndex + 1} (hiện nhắc ở Hôm nay)</label>
+              <input type="text" class="input input-sm" value="${esc((tour.dailyCashNotes && tour.dailyCashNotes[tour.activeDayIndex]) || "")}" placeholder="VD: 500 RMB tiền vé + 200 RMB tiền nước lẻ" data-action="update-daily-cash-note" data-day="${tour.activeDayIndex}">
+            </div>
+
             <div class="divider"></div>
             <div class="btn-row" style="justify-content:space-between;margin-bottom:6px;gap:6px;">
               <div class="fw-700 text-sm">Thu nhập của riêng bạn trong tour (VND — để tính Lãi/Lỗ)</div>
@@ -668,7 +732,10 @@
             <div class="divider"></div>
             <div class="btn-row" style="justify-content:space-between;margin-bottom:6px;">
               <div class="fw-700 text-sm">Tỷ giá quy đổi riêng cho tour này (sang VND)</div>
-              <button type="button" class="btn btn-xs btn-soft" data-action="open-currency-modal">${icon("i-plus", "icon-sm")} Thêm / Sửa loại tiền</button>
+              <div class="btn-row" style="gap:5px;">
+                <button type="button" class="btn btn-xs" data-action="open-exchange-log-modal">Lịch sử đổi tiền${(tour.exchangeLogs || []).length ? ` (${tour.exchangeLogs.length})` : ""}</button>
+                <button type="button" class="btn btn-xs btn-soft" data-action="open-currency-modal">${icon("i-plus", "icon-sm")} Thêm / Sửa loại tiền</button>
+              </div>
             </div>
             <div class="grid-3">
               <div class="field">
@@ -829,7 +896,9 @@
               const cm = e.isAdvance
                 ? { label: "Ứng hộ", cls: e.advanceSettled ? "badge-success" : "badge-warn", sign: e.advanceSettled ? "" : "−" }
                 : (catMeta[e.category] || catMeta.tour);
-              const vnd = store.toVnd(e.amount, e.currency, fin.rates);
+              const rowRate = (e.currency !== "VND" && Number(e.lockedRate) > 0) ? Number(e.lockedRate) : (e.currency === "VND" ? 1 : (Number(fin.rates[e.currency]) || 0));
+              const vnd = (Number(e.amount) || 0) * rowRate;
+              const rateLockedDiff = e.currency !== "VND" && Number(e.lockedRate) > 0 && Number(fin.rates[e.currency]) > 0 && Number(e.lockedRate) !== Number(fin.rates[e.currency]);
               const advGrp = e.isAdvance && e.advanceGroupId ? (groups.find((g) => g.id === e.advanceGroupId) || {}).name || "" : "";
               return `
                 <div class="expense-row">
@@ -849,7 +918,7 @@
                   <div style="display:flex;align-items:center;gap:4px;">
                     <div>
                       <div class="expense-amt ${esc(e.category)}">${cm.sign}${fmtMoney(e.amount, e.currency)}</div>
-                      ${e.currency !== "VND" ? `<div class="text-xs muted num" style="text-align:right;">≈ ${fmtMoney(vnd, "VND")}</div>` : ""}
+                      ${e.currency !== "VND" ? `<div class="text-xs muted num" style="text-align:right;">≈ ${fmtMoney(vnd, "VND")}${rateLockedDiff ? ` <span title="Giữ tỷ giá lúc ghi">(@${NK.h.fmtNum(e.lockedRate)})</span>` : ""}</div>` : ""}
                     </div>
                     <button type="button" class="btn btn-xs btn-ghost muted" data-action="open-edit-expense" data-id="${esc(e.id)}" title="Sửa khoản này" aria-label="Sửa khoản">${icon("i-edit", "icon-sm")}</button>
                     <button type="button" class="btn btn-xs btn-ghost muted" data-action="delete-expense" data-id="${esc(e.id)}" title="Xóa" aria-label="Xóa khoản">×</button>

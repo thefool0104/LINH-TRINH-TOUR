@@ -370,6 +370,9 @@
       activeTourId,
       theme: local.theme || remote.theme || "light",
       largeText: Boolean(local.largeText !== undefined ? local.largeText : remote.largeText),
+      lastBackupAt: String(local.lastBackupAt || "") >= String(remote.lastBackupAt || "") ? (local.lastBackupAt || "") : (remote.lastBackupAt || ""),
+      vipGuests: mergeById(local.vipGuests || [], remote.vipGuests || [], new Set()),
+      souvenirPrices: mergeById(local.souvenirPrices || [], remote.souvenirPrices || [], new Set()),
       templateUpdatedAt: lt >= rt ? lt : rt,
       checklistTemplate,
       customRates: Object.assign({}, (remote && remote.customRates) || {}, (local && local.customRates) || {}),
@@ -579,7 +582,8 @@
       }
 
       const nowIso = new Date().toISOString();
-      setStatus({ state: "synced", lastSyncAt: nowIso, message: `Đã đồng bộ lúc ${NK.h.fmtDateTime(nowIso)}` });
+      pendingChanges = 0;
+      setStatus({ state: "synced", lastSyncAt: nowIso, pendingChanges: 0, message: `Đã đồng bộ lúc ${NK.h.fmtDateTime(nowIso)}` });
       if (!silent) {
         NK.h.toast(m === "push" ? "Đã đẩy toàn bộ dữ liệu lên đám mây."
           : m === "pull" ? "Đã tải toàn bộ dữ liệu từ đám mây về máy."
@@ -596,8 +600,12 @@
     }
   }
 
+  let pendingChanges = 0;
+
   function scheduleAutoSync() {
     if (!isSignedIn()) return;
+    pendingChanges++;
+    setStatus({ pendingChanges });
     const cfg = loadConfig();
     if (!cfg.autoSync) return;
     clearTimeout(autoSyncTimer);

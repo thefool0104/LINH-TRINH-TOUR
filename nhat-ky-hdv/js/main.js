@@ -23,6 +23,7 @@
     const sec = Math.max(1, Math.round(Number(minutes) * 60));
     const t = NK.ui.timer;
     t.remainingSec = sec;
+    t.totalSec = sec;
     t.running = true;
     t.label = (label || t.label || "Tập trung đoàn").trim();
     t.endAt = Date.now() + sec * 1000;
@@ -50,6 +51,7 @@
   function stopTimer() {
     const t = NK.ui.timer;
     t.remainingSec = 0;
+    t.totalSec = 0;
     t.running = false;
     t.endAt = 0;
     if (timerInterval) {
@@ -93,11 +95,16 @@
     }
     document.body.classList.add("has-timer");
     el.classList.remove("hidden");
-    el.classList.toggle("urgent", t.remainingSec <= 300);
+    const isUrgent = t.remainingSec <= 300;
+    const isWarn = !isUrgent && t.remainingSec <= 900;
+    el.classList.toggle("urgent", isUrgent);
+    el.classList.toggle("warn", isWarn);
+    const pct = t.totalSec > 0 ? Math.max(0, Math.min(100, Math.round((t.remainingSec / t.totalSec) * 100))) : 0;
     el.innerHTML = `
       <span>${NK.h.esc(t.label)}: <strong class="num">${NK.h.fmtCountdown(t.remainingSec)}</strong></span>
       <button type="button" class="timer-banner-btn" data-action="timer-toggle">${t.running ? "Tạm dừng" : "Tiếp tục"}</button>
       <button type="button" class="timer-banner-btn" data-action="timer-stop">Tắt</button>
+      ${t.totalSec > 0 ? `<div class="timer-progress"><div class="timer-progress-fill" style="width:${pct}%;"></div></div>` : ""}
     `;
   }
 
@@ -373,10 +380,11 @@
       btn.title = "Lỗi đồng bộ: " + (st.message || "");
     } else if (!st.online) {
       dot.classList.add("off");
-      btn.title = "Đang offline — sẽ tự đồng bộ khi có mạng";
+      btn.title = `Đang offline — chờ gửi: ${st.pendingChanges || 0} thay đổi`;
     } else {
       dot.classList.add("ok");
-      btn.title = (st.message || "Đã kết nối đồng bộ") + " — bấm để đồng bộ ngay";
+      const pend = st.pendingChanges ? ` · Chờ gửi: ${st.pendingChanges}` : "";
+      btn.title = `${st.message || "Đã kết nối đồng bộ"}${pend} — bấm để đồng bộ ngay`;
     }
     const card = document.getElementById("sync-settings-card");
     if (card && NK.views && NK.views.renderSyncCardInner && !card.contains(document.activeElement)) {
@@ -442,6 +450,8 @@
       "toggle-opt-join", "toggle-opt-paid", "toggle-quick-note", "toggle-expense-advance",
       "upload-bus-photo", "update-group-photo", "toggle-held-item", "toggle-deposit",
       "toggle-large-text", "add-held-item-form", "add-deposit-form",
+      "toggle-quick-sweep", "toggle-group-flag", "update-tour-note", "update-daily-cash-note",
+      "add-souvenir-form", "add-vip-form", "add-exchange-log-form",
       "sync-auth-form", "sync-toggle-auto"].includes(action)) {
       if (action === "move-stop-day") e.stopPropagation();
       return;
@@ -539,6 +549,189 @@
         h.toast(`Đã thêm Ngày ${tour.days.length}.`);
         break;
 
+      case "timer-until-stop": {
+        if (!tour) return;
+        const dIdx = Number(el.getAttribute("data-day")) || 0;
+        const st = tour.days[dIdx] && tour.days[dIdx].stops.find((x) => x.id === el.getAttribute("data-stop"));
+        if (!st || !st.time) return;
+        const targetMins = h.parseFirstTimeMins(st.time);
+        if (targetMins === null) return;
+        const tz = h.getTourTzOffset(tour);
+        const nowHm = h.formatHmFromDate(new Date(), tz);
+        const nowMins = h.parseFirstTimeMins(nowHm) || 0;
+        let diff = targetMins - nowMins;
+        if (diff <= 0) diff += 1440;
+        if (diff > 720) {
+          h.toast(`Giờ ${st.time} cách hiện tại hơn 12 tiếng — mở "Khác" nếu muốn đặt thủ công.`);
+          return;
+        }
+        startTimer(diff, `${st.time} · ${st.title}`);
+        break;
+      }
+      case "reset-quick-sweep":
+        if (!tour) return;
+        store.mutate(() => { tour.quickSweep = []; });
+        h.toast("Đã bỏ tích Quét 5 giây — sẵn sàng cho chặng sau.");
+        break;
+      case "jump-current-stop": {
+        if (!tour) return;
+        let foundDay = -1;
+        let foundId = "";
+        tour.days.forEach((d, di) => {
+          if (foundId) return;
+          const cur = (d.stops || []).find((s) => s.status === "current");
+          if (cur) { foundDay = di; foundId = cur.id; }
+        });
+        if (!foundId) {
+          const sched = h.getTourScheduleStatus(tour);
+          const di = (sched.phase === "active" && sched.currentDayIndex >= 0) ? sched.currentDayIndex : tour.activeDayIndex;
+          const pend = (tour.days[di] && tour.days[di].stops || []).find((s) => s.type !== "transit" && s.status !== "done" && s.status !== "moved");
+          foundDay = di;
+          foundId = pend ? pend.id : "";
+        }
+        if (foundDay >= 0 && foundDay !== tour.activeDayIndex) {
+          store.mutate(() => { tour.activeDayIndex = foundDay; });
+        }
+        if (foundId) {
+          setTimeout(() => {
+            const node = document.getElementById(`stop-card-${foundId}`);
+            if (node && node.scrollIntoView) node.scrollIntoView({ behavior: "smooth", block: "center" });
+          }, 60);
+        }
+        break;
+      }
+      case "save-boarding-round": {
+        if (!tour) return;
+        const label = prompt("Tên chặng điểm danh (VD: Lên xe sáng / Qua an ninh / Về KS):", "Lên xe");
+        if (label === null) return;
+        const active = store.getActivePax(tour);
+        const split = store.getSplitPax(tour);
+        const boarded = (tour.groups || []).filter((g) => g.boarded && !g.splitOff).reduce((s, g) => s + (Number(g.pax) || 0), 0);
+        store.mutate(() => {
+          tour.boardingHistory = Array.isArray(tour.boardingHistory) ? tour.boardingHistory : [];
+          tour.boardingHistory.unshift({ id: h.uid("bh"), at: new Date().toISOString(), label: label.trim() || "Lên xe", boarded, active, split });
+          if (tour.boardingHistory.length > 30) tour.boardingHistory.length = 30;
+        });
+        h.toast(`Đã lưu chặng: ${boarded}/${active} khách.`);
+        break;
+      }
+      case "toggle-group-tag": {
+        if (!tour) return;
+        const g = (tour.groups || []).find((x) => x.id === el.getAttribute("data-id"));
+        const val = el.getAttribute("data-val") || "";
+        if (!g || !val) return;
+        store.mutate(() => {
+          const arr = Array.isArray(g.tags) ? g.tags.slice() : [];
+          const i = arr.indexOf(val);
+          if (i >= 0) arr.splice(i, 1); else arr.push(val);
+          g.tags = arr;
+        });
+        break;
+      }
+      case "adj-water": {
+        if (!tour) return;
+        const delta = Number(el.getAttribute("data-delta")) || 0;
+        store.mutate(() => { tour.waterCount = Math.max(0, (Number(tour.waterCount) || 0) + delta); });
+        break;
+      }
+      case "open-split-calc-modal":
+        modals.openSplitCalcModal();
+        break;
+      case "sc-copy": {
+        const box = document.getElementById("sc-result");
+        if (box && box.dataset.copy) await h.copyText(box.dataset.copy, "Đã copy kết quả chia tiền!");
+        break;
+      }
+      case "open-exchange-log-modal":
+        modals.openExchangeLogModal();
+        break;
+      case "apply-avg-rate": {
+        if (!tour) return;
+        const cur = el.getAttribute("data-cur");
+        const rate = Number(el.getAttribute("data-rate")) || 0;
+        if (!cur || !(rate > 0)) return;
+        store.pushUndo(`Áp tỷ giá bình quân ${cur}`);
+        store.mutate(() => {
+          tour.finance.rates = tour.finance.rates || {};
+          tour.finance.rates[cur] = rate;
+          tour.finance.ratesUpdatedAt = new Date().toISOString();
+        });
+        toastUndo(`Đã áp tỷ giá bình quân: 1 ${cur} = ${h.fmtNum(rate)} ₫.`);
+        break;
+      }
+      case "delete-exchange-log": {
+        if (!tour) return;
+        const id = el.getAttribute("data-id");
+        store.pushUndo("Xóa đợt đổi tiền");
+        store.mutate(() => { tour.exchangeLogs = (tour.exchangeLogs || []).filter((x) => x.id !== id); });
+        modals.openExchangeLogModal();
+        toastUndo("Đã xóa đợt đổi tiền.");
+        break;
+      }
+      case "delete-souvenir": {
+        const id = el.getAttribute("data-id");
+        store.pushUndo("Xóa giá đặc sản");
+        store.mutate((s) => { s.souvenirPrices = (s.souvenirPrices || []).filter((x) => x.id !== id); });
+        toastUndo("Đã xóa mục giá đặc sản.");
+        break;
+      }
+      case "delete-vip": {
+        const id = el.getAttribute("data-id");
+        store.pushUndo("Xóa khách quen VIP");
+        store.mutate((s) => { s.vipGuests = (s.vipGuests || []).filter((x) => x.id !== id); });
+        toastUndo("Đã xóa khỏi danh sách khách quen.");
+        break;
+      }
+      case "copy-tour-lessons": {
+        if (!tour) return;
+        const list = store.collectTourLessons(tour);
+        const txt = [`RÚT KINH NGHIỆM — ${tour.title}`, "", ...list.map((l, i) => `${i + 1}. [${l.source}] ${l.text}`)].join("\n");
+        await h.copyText(txt, "Đã copy tóm tắt rút kinh nghiệm!");
+        break;
+      }
+      case "toggle-incident-reported": {
+        if (!tour) return;
+        const inc = (tour.incidents || []).find((x) => x.id === el.getAttribute("data-id"));
+        if (!inc) return;
+        store.mutate(() => { inc.reportedAt = inc.reportedAt ? "" : new Date().toISOString(); });
+        break;
+      }
+      case "toggle-log-reported": {
+        if (!tour) return;
+        const lg = (tour.changeLog || []).find((x) => x.id === el.getAttribute("data-id"));
+        if (!lg) return;
+        store.mutate(() => { lg.reportedAt = lg.reportedAt ? "" : new Date().toISOString(); });
+        modals.openDiffModal();
+        break;
+      }
+      case "zalo-tpl": {
+        if (!tour) return;
+        const kind = el.getAttribute("data-kind") || "brief";
+        document.querySelectorAll('[data-action="zalo-tpl"]').forEach((b) => b.classList.toggle("selected", b.getAttribute("data-kind") === kind));
+        const sel = document.querySelector('[data-action="zalo-change-day"]');
+        const di = sel ? Number(sel.value) || 0 : 0;
+        const ta = document.getElementById("zalo-text");
+        if (ta) ta.value = h.generateZaloTemplate(kind, tour, di);
+        break;
+      }
+      case "gs-set-scope": {
+        ui.searchScope = el.getAttribute("data-scope") || "all";
+        document.querySelectorAll('[data-action="gs-set-scope"]').forEach((b) => b.classList.toggle("selected", b.getAttribute("data-scope") === ui.searchScope));
+        const inp = document.getElementById("global-search-input");
+        if (inp && inp.value.trim()) modals.renderGlobalSearchResults(inp.value);
+        break;
+      }
+      case "inc-fill-tpl": {
+        const key = el.getAttribute("data-key");
+        const tpl = (NK.INCIDENT_TEMPLATES || []).find((x) => x.key === key);
+        if (!tpl) return;
+        const w = document.getElementById("inc-what");
+        const a = document.getElementById("inc-action");
+        const nowHm = h.formatHmFromDate(new Date());
+        if (w) w.value = `[${nowHm}] ${tpl.what}`;
+        if (a && !a.value.trim()) a.value = tpl.action;
+        break;
+      }
       case "unlock-read-only":
         ui.readOnlyLock = false;
         renderApp();
@@ -1627,7 +1820,22 @@
       case "toggle-settled":
         if (!tour) return;
         store.mutate(() => { tour.finance.settled = !tour.finance.settled; });
-        h.toast(tour.finance.settled ? "Đã đánh dấu Đã quyết toán." : "Đã chuyển về Chưa quyết toán.");
+        if (tour.finance.settled) {
+          h.toast("Đã đánh dấu Đã quyết toán.", {
+            duration: 8000,
+            actionLabel: "Sao lưu tour",
+            onAction: () => {
+              const btn = document.createElement("button");
+              btn.setAttribute("data-action", "export-tour-json");
+              btn.setAttribute("data-id", tour.id);
+              document.body.appendChild(btn);
+              btn.click();
+              btn.remove();
+            }
+          });
+        } else {
+          h.toast("Đã chuyển về Chưa quyết toán.");
+        }
         break;
       case "set-expense-cat": {
         ui.expenseCat = el.getAttribute("data-cat");
@@ -1772,6 +1980,7 @@
           JSON.stringify(payload),
           "application/json"
         );
+        store.mutate((s) => { s.lastBackupAt = new Date().toISOString(); }, true);
         h.toast(`Đã xuất hồ sơ riêng tour "${target.title}" (.json, ${pIds.length} ảnh).`);
         break;
       }
@@ -2012,6 +2221,7 @@
           photos
         };
         h.downloadFile(`Sao-luu_Nhat-ky-HDV_${h.todayIso()}.json`, JSON.stringify(payload), "application/json");
+        store.mutate((st) => { st.lastBackupAt = new Date().toISOString(); }, true);
         h.toast("Đã xuất file sao lưu đầy đủ (.json).");
         break;
       }
@@ -2116,6 +2326,15 @@
           g[f] = (f === "pax" || f === "tipAmount") ? (Number(el.value) || 0) : el.value;
         }, true);
       }
+    } else if (action === "update-tour-note" && tour) {
+      const f = el.getAttribute("data-field");
+      store.mutate(() => { tour[f] = el.value; }, true);
+    } else if (action === "update-daily-cash-note" && tour) {
+      const di = Number(el.getAttribute("data-day")) || 0;
+      store.mutate(() => {
+        tour.dailyCashNotes = tour.dailyCashNotes || {};
+        tour.dailyCashNotes[di] = el.value;
+      }, true);
     } else if (action === "update-group-photo" && tour) {
       const f = el.getAttribute("data-field");
       store.mutate(() => {
@@ -2214,7 +2433,7 @@
         const file = el.files && el.files[0];
         if (!file || !tour) return;
         try {
-          const dataUrl = await h.compressImage(file, 1280, 0.72);
+          const { dataUrl } = await h.compressImage(file, 1280, 0.72);
           const pid = h.uid("ph");
           await NK.db.savePhoto(pid, dataUrl);
           store.mutate(() => { tour.contacts.busPhotoId = pid; });
@@ -2252,6 +2471,25 @@
         if (!tour) return;
         const dep = (tour.deposits || []).find((x) => x.id === el.getAttribute("data-id"));
         if (dep) store.mutate(() => { dep.returned = Boolean(el.checked); });
+        break;
+      }
+      case "toggle-quick-sweep": {
+        if (!tour) return;
+        const idx = Number(el.getAttribute("data-index"));
+        store.mutate(() => {
+          const arr = Array.isArray(tour.quickSweep) ? tour.quickSweep.slice() : [];
+          const i = arr.indexOf(idx);
+          if (el.checked && i < 0) arr.push(idx);
+          if (!el.checked && i >= 0) arr.splice(i, 1);
+          tour.quickSweep = arr;
+        });
+        break;
+      }
+      case "toggle-group-flag": {
+        if (!tour) return;
+        const g = (tour.groups || []).find((x) => x.id === el.getAttribute("data-id"));
+        const f = el.getAttribute("data-field");
+        if (g && f) store.mutate(() => { g[f] = Boolean(el.checked); });
         break;
       }
       case "toggle-large-text":
@@ -2325,6 +2563,7 @@
         store.mutate(() => {
           tour.finance.rates = tour.finance.rates || {};
           tour.finance.rates[cur] = Math.max(0, Number(el.value) || 0);
+          tour.finance.ratesUpdatedAt = new Date().toISOString();
         });
         break;
       }
@@ -2530,6 +2769,7 @@
         store.mutate((s) => {
           tour.finance.rates = tour.finance.rates || {};
           tour.finance.rates[code] = rate;
+          tour.finance.ratesUpdatedAt = new Date().toISOString();
           if (Array.isArray(tour.finance.hiddenCurrencies)) {
             tour.finance.hiddenCurrencies = tour.finance.hiddenCurrencies.filter((c) => c !== code);
           }
@@ -2555,6 +2795,43 @@
         if (expCurSel && !isSec) expCurSel.value = code;
         NK.modals.openCurrencyModal(isSec);
         h.toast(`Đã lưu ${code} (1 ${code} = ${h.fmtNum(rate)} ₫).`);
+        break;
+      }
+      case "add-souvenir-form": {
+        const name = String(fd.get("name") || "").trim();
+        const price = String(fd.get("price") || "").trim();
+        if (!name || !price) return;
+        store.mutate((s) => {
+          s.souvenirPrices = s.souvenirPrices || [];
+          s.souvenirPrices.unshift({ id: h.uid("sv"), name, price, city: String(fd.get("city") || "").trim(), updatedAt: new Date().toISOString() });
+        });
+        h.toast("Đã thêm giá đặc sản tham khảo.");
+        break;
+      }
+      case "add-vip-form": {
+        const name = String(fd.get("name") || "").trim();
+        const note = String(fd.get("note") || "").trim();
+        if (!name || !note) return;
+        store.mutate((s) => {
+          s.vipGuests = s.vipGuests || [];
+          s.vipGuests.unshift({ id: h.uid("vip"), name, phone: String(fd.get("phone") || "").trim(), note, updatedAt: new Date().toISOString() });
+        });
+        h.toast("Đã lưu vào danh sách khách quen / VIP.");
+        break;
+      }
+      case "add-exchange-log-form": {
+        if (!tour) return;
+        const foreign = Number(fd.get("foreign")) || 0;
+        const vnd = h.evalSimpleAmount(fd.get("vnd"));
+        const currency = String(fd.get("currency") || "RMB");
+        if (!(foreign > 0) || !(vnd > 0)) return;
+        store.mutate(() => {
+          tour.exchangeLogs = tour.exchangeLogs || [];
+          tour.exchangeLogs.unshift({ id: h.uid("exl"), foreign, currency, vnd, note: String(fd.get("note") || "").trim(), date: h.todayIso(), createdAt: new Date().toISOString() });
+          if (tour.exchangeLogs.length > 50) tour.exchangeLogs.length = 50;
+        });
+        NK.modals.openExchangeLogModal();
+        h.toast("Đã ghi đợt đổi tiền.");
         break;
       }
       case "add-held-item-form": {
@@ -2604,6 +2881,16 @@
           h.toast("Vui lòng nhập số tiền (> 0) và nội dung.");
           return;
         }
+        // #101: Duplicate (within 60s) & huge-amount guard
+        const effRates = store.getEffectiveRates(tour);
+        const estVnd = currency === "VND" ? amount : amount * (Number(effRates[currency]) || 0);
+        const recentDup = (tour.finance.expenses || []).some((x) =>
+          x.amount === amount && x.currency === currency && String(x.note || "").trim().toLowerCase() === note.toLowerCase()
+          && x.createdAt && (Date.now() - new Date(x.createdAt).getTime()) < 60000
+        );
+        if (recentDup && !confirm(`Bạn vừa ghi "${note}" (${h.fmtMoney(amount, currency)}) chưa tới 1 phút trước. Vẫn lưu thêm?`)) return;
+        if (estVnd >= 50000000 && !confirm(`Số tiền khá lớn: ${h.fmtMoney(amount, currency)} (≈ ${h.fmtMoney(estVnd, "VND")}). Xác nhận lưu?`)) return;
+        const lockedRate = currency === "VND" ? 1 : (Number(effRates[currency]) || 0);
         const dayIndex = Number(fd.get("dayIndex"));
         const photoId = NK.ui.pendingExpensePhotoId || null;
         const isAdvance = Boolean(NK.ui.expenseIsAdvance);
@@ -2626,6 +2913,7 @@
             missingReceipt,
             amount,
             currency,
+            lockedRate,
             note,
             dayIndex: isNaN(dayIndex) ? tour.activeDayIndex : dayIndex,
             date: h.todayIso(),
@@ -2651,6 +2939,16 @@
           h.toast("Vui lòng nhập số tiền (> 0) và nội dung.");
           return;
         }
+        // #101: Duplicate (within 60s) & huge-amount guard
+        const effRates = store.getEffectiveRates(tour);
+        const estVnd = currency === "VND" ? amount : amount * (Number(effRates[currency]) || 0);
+        const recentDup = (tour.finance.expenses || []).some((x) =>
+          x.amount === amount && x.currency === currency && String(x.note || "").trim().toLowerCase() === note.toLowerCase()
+          && x.createdAt && (Date.now() - new Date(x.createdAt).getTime()) < 60000
+        );
+        if (recentDup && !confirm(`Bạn vừa ghi "${note}" (${h.fmtMoney(amount, currency)}) chưa tới 1 phút trước. Vẫn lưu thêm?`)) return;
+        if (estVnd >= 50000000 && !confirm(`Số tiền khá lớn: ${h.fmtMoney(amount, currency)} (≈ ${h.fmtMoney(estVnd, "VND")}). Xác nhận lưu?`)) return;
+        const lockedRate = currency === "VND" ? 1 : (Number(effRates[currency]) || 0);
         store.pushUndo(`Sửa khoản ${exp.note}`);
         store.mutate(() => {
           exp.category = String(fd.get("category") || "tour");
@@ -2703,6 +3001,13 @@
         cloned.quickDocs = [];
         cloned.heldItems = [];
         cloned.deposits = [];
+        cloned.quickSweep = [];
+        cloned.boardingHistory = [];
+        cloned.exchangeLogs = [];
+        cloned.dailyCashNotes = {};
+        cloned.waterCount = 0;
+        cloned.seatNotes = "";
+        cloned.baggagePoolNote = "";
         cloned.stickyAlert = "";
         if (cloned.groupPhotoPlan) cloned.groupPhotoPlan.done = false;
         if (cloned.contacts) cloned.contacts.busPhotoId = "";
@@ -2720,6 +3025,9 @@
             s.flightPnr = "";
             s.flightCheckinClose = "";
             s.flightBoarding = "";
+            s.weather = "";
+            s.isLessonStar = false;
+            s.ticketStatus = "";
           });
         });
         cloned.originalDays = cloned.days.map((d) => ({
@@ -2813,6 +3121,7 @@
           departureDate: String(fd.get("departureDate") || h.todayIso()),
           durationText: `${numDays} ngày`,
           tzOffset: fd.get("tzOffset"),
+          visaType: String(fd.get("visaType") || ""),
           primaryForeign: pf,
           rates: { [pf]: rate },
           customRates: store.getState().customRates,
@@ -2931,6 +3240,7 @@
           t.durationText = String(fd.get("durationText") || "").trim();
           const tzRaw = fd.get("tzOffset");
           t.tzOffset = (tzRaw === "" || tzRaw === null || tzRaw === undefined) ? "" : Number(tzRaw);
+          t.visaType = String(fd.get("visaType") || "");
           t.stickyAlert = String(fd.get("stickyAlert") || "").trim();
         });
         NK.modals.closeModal(true);
@@ -3221,12 +3531,20 @@
       }
     }
 
+    // #108: PWA shortcut entry (?shortcut=finance|groups|today)
+    try {
+      const sc = new URLSearchParams(location.search || "").get("shortcut");
+      if (sc === "finance") NK.ui.tab = "finance";
+      else if (sc === "groups") { NK.ui.tab = "ops"; NK.ui.opsSub = "groups"; }
+      else if (sc === "today") NK.ui.tab = "today";
+    } catch (_) {}
+
     NK.store.subscribe(renderApp);
     NK.store.setState(saved, true);
 
     const statusNote = document.getElementById("storage-status-note");
     if (statusNote) {
-      const ver = NK.APP_VERSION || "v11";
+      const ver = NK.APP_VERSION || "v12";
       statusNote.innerHTML = NK.db.isUsingFallback()
         ? `Nhật ký HDV <strong>${ver}</strong> · localStorage.<br>Nên sao lưu .json thường xuyên.`
         : `Nhật ký HDV <strong>${ver}</strong> · Offline.<br>Hỗ trợ sao lưu .json &amp; .md.`;
@@ -3236,13 +3554,13 @@
     // Register Service Worker on http/https (skip silently on file://)
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
       const hadController = Boolean(navigator.serviceWorker.controller);
-      navigator.serviceWorker.register("./sw.js?v=11", { updateViaCache: "none" })
+      navigator.serviceWorker.register("./sw.js?v=12", { updateViaCache: "none" })
         .then((reg) => {
           if (navigator.onLine !== false) reg.update().catch(() => {});
         })
         .catch(() => {});
       navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (hadController) NK.h.toast(`Đã cập nhật bản mới (${NK.APP_VERSION || "v11"}). Tải lại nếu cần.`);
+        if (hadController) NK.h.toast(`Đã cập nhật bản mới (${NK.APP_VERSION || "v12"}). Tải lại nếu cần.`);
       });
     }
 

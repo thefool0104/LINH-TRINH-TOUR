@@ -20,16 +20,16 @@
     `;
   }
 
-  function renderStopCard(stop, dayIndex, stopIndex, dayStopsLen, dayCount, reorderMode) {
+  function renderStopCard(stop, dayIndex, stopIndex, dayStopsLen, dayCount, reorderMode, timeWarning) {
     const { esc, icon } = NK.h;
     const store = NK.store;
 
     if (stop.type === "transit") {
-      const parts = [stop.distance, stop.duration, stop.summary].filter(Boolean);
+      const parts = [stop.distance, stop.duration, stop.actualDrive ? `Thực tế: ${stop.actualDrive}` : "", stop.summary].filter(Boolean);
       return `
         <div class="stop-transit" data-action="open-stop" data-day="${dayIndex}" data-stop="${esc(stop.id)}">
           <div style="min-width:0;">
-            <div>${icon("i-route", "icon-sm")} <strong>Di chuyển:</strong> ${parts.length ? esc(parts.join(" · ")) : esc(stop.title)}</div>
+            <div>${icon("i-route", "icon-sm")} <strong>Di chuyển:</strong> ${parts.length ? esc(parts.join(" · ")) : esc(stop.title)} ${stop.noWcStretch ? `<span class="badge badge-warn" style="margin-left:4px;">Chặng dài không WC</span>` : ""}</div>
             ${stop.wcNote ? `<div class="text-xs muted" style="margin-top:2px;">WC: ${esc(stop.wcNote)}</div>` : ""}
           </div>
           ${reorderMode ? `
@@ -74,6 +74,8 @@
       }
       if (stop.flightCheckinClose) b.push(`<span class="badge">Đóng quầy: ${esc(stop.flightCheckinClose)}</span>`);
       if (stop.flightBoarding) b.push(`<span class="badge">Boarding: ${esc(stop.flightBoarding)}</span>`);
+      const arrHint = NK.h.getAirportArrivalHint(stop.time);
+      if (arrHint) b.push(`<span class="badge badge-warn">Có mặt trước ${esc(arrHint)} (T−3h)</span>`);
       if (stop.baggageChecked || stop.baggageCarry) {
         b.push(`<span class="badge">${esc([stop.baggageChecked ? `KG: ${stop.baggageChecked}` : "", stop.baggageCarry ? `XT: ${stop.baggageCarry}` : ""].filter(Boolean).join(" · "))}</span>`);
       }
@@ -83,11 +85,12 @@
     })() : "";
 
     const ruleTagBadges = (stop.ruleTags || []).map((r) => `<span class="badge badge-warn">${esc(r)}</span>`).join("");
-    const hotelQuickLine = stop.type === "hotel" && (stop.hotelWifi || stop.hotelBreakfast || stop.hotelCheckout)
+    const hotelQuickLine = stop.type === "hotel" && (stop.hotelWifi || stop.hotelBreakfast || stop.hotelCheckout || stop.roomHdv || stop.roomLocal || stop.roomDriver)
       ? `<div class="text-xs muted" style="margin-top:2px;">${[
           stop.hotelWifi ? `Wi-Fi: <strong>${esc(stop.hotelWifi)}</strong>` : "",
           stop.hotelBreakfast ? `Ăn sáng: <strong>${esc(stop.hotelBreakfast)}</strong>` : "",
-          stop.hotelCheckout ? `Trả phòng: <strong>${esc(stop.hotelCheckout)}</strong>` : ""
+          stop.hotelCheckout ? `Trả phòng: <strong>${esc(stop.hotelCheckout)}</strong>` : "",
+          (stop.roomHdv || stop.roomLocal || stop.roomDriver) ? `Phòng ${[stop.roomHdv ? `HDV ${stop.roomHdv}` : "", stop.roomLocal ? `LG ${stop.roomLocal}` : "", stop.roomDriver ? `TX ${stop.roomDriver}` : ""].filter(Boolean).join("/")}` : ""
         ].filter(Boolean).join(" · ")}</div>`
       : "";
     const isShopping = (stop.tags || []).some((t) => /shopping/i.test(t));
@@ -118,10 +121,12 @@
     ).join("") : "";
 
     return `
-      <article class="stop-card type-${esc(stop.type)} status-${esc(stop.status || "pending")}" data-action="open-stop" data-day="${dayIndex}" data-stop="${esc(stop.id)}">
+      <article id="stop-card-${esc(stop.id)}" class="stop-card type-${esc(stop.type)} status-${esc(stop.status || "pending")}" data-action="open-stop" data-day="${dayIndex}" data-stop="${esc(stop.id)}">
         <div class="stop-top">
           <div class="stop-meta-left">
             ${stop.time ? `<span class="stop-time">${esc(stop.time)}</span>` : ""}
+            ${!reorderMode && stop.time && /\d{1,2}:\d{2}/.test(stop.time) && stop.status !== "done" ? `<button type="button" class="btn btn-xs btn-ghost muted" style="padding:1px 4px;" data-action="timer-until-stop" data-day="${dayIndex}" data-stop="${esc(stop.id)}" title="Hẹn đếm ngược tới giờ ${esc(stop.time)}" aria-label="Hẹn giờ tới điểm">${icon("i-clock", "icon-sm")}</button>` : ""}
+            ${timeWarning ? `<span class="badge badge-warn" title="Giờ điểm này sớm hơn điểm ngay phía trên">Lệch giờ</span>` : ""}
             <span class="badge ${tm.badge}">${icon(tm.icon, "icon-sm")} ${esc(tm.label)}</span>
             ${stop.status && stop.status !== "pending" ? `<span class="badge ${st.badge}">${esc(st.label)}</span>` : ""}
             ${actualStr ? `<span class="text-xs muted num">${actualStr}</span>` : ""}
@@ -147,6 +152,11 @@
           ${docBadges}
           ${ruleTagBadges}
           ${flightBadges}
+          ${stop.ticketStatus ? `<span class="badge badge-primary">${esc(stop.ticketStatus)}</span>` : ""}
+          ${stop.tasteTag ? `<span class="badge ${stop.tasteTag === "Rất hợp" ? "badge-success" : ""}">${esc(stop.tasteTag)}</span>` : ""}
+          ${(stop.hotelFeatures || []).map((hf) => `<span class="badge">${esc(hf)}</span>`).join("")}
+          ${stop.weather ? `<span class="badge">${esc(stop.weather)}</span>` : ""}
+          ${stop.isLessonStar ? `<span class="badge badge-warn">★ Kinh nghiệm</span>` : ""}
           ${stop.isPlanB ? `<span class="badge badge-warn">Dự phòng (Plan B)</span>` : ""}
           ${isShopping ? `<span class="badge badge-warn">Shopping bắt buộc</span>${shopTimerHtml}` : ""}
           ${stop.durationAvg ? `<span class="badge">${esc(stop.durationAvg)}</span>` : ""}
@@ -214,7 +224,16 @@
         </div>
       `;
     }
-    return `<div class="stop-list">${day.stops.map((s, idx) => renderStopCard(s, dayIndex, idx, day.stops.length, tour.days.length, reorderMode)).join("")}</div>`;
+    let prevMins = null;
+    return `<div class="stop-list">${day.stops.map((s, idx) => {
+      let warn = false;
+      if (s.type !== "transit" && s.status !== "moved") {
+        const cur = NK.h.parseFirstTimeMins(s.time);
+        if (cur !== null && prevMins !== null && prevMins > cur && (prevMins - cur) < 720) warn = true;
+        if (cur !== null) prevMins = cur;
+      }
+      return renderStopCard(s, dayIndex, idx, day.stops.length, tour.days.length, reorderMode, warn);
+    }).join("")}</div>`;
   }
 
   function renderDayPill(tour, day, i, isActive, todayIdx, showCount) {
@@ -254,6 +273,11 @@
     const tomorrowDoc = store.getTomorrowDocAlert(tour, dayIdx);
     const reminders = sched.phase === "upcoming" ? [] : store.getDayReminders(tour, dayIdx);
     const totalPax = store.getTotalPax(tour);
+    const specialGuests = store.getSpecialGuestHighlights(tour);
+    const birthdaysToday = store.getTodayBirthdays(tour, dayIdx);
+    const backupStale = store.isBackupStale(store.getState());
+    const hasFlightToday = realStops.some((s) => s.type === "flight") || dayIdx === 0 || dayIdx === tour.days.length - 1;
+    const dailyCashNote = (tour.dailyCashNotes && tour.dailyCashNotes[dayIdx]) || "";
     const splitPax = store.getSplitPax(tour);
     const activePax = store.getActivePax(tour);
     const boardedPax = store.getBoardedPax(tour);
@@ -381,7 +405,38 @@
             ${icon("i-wallet", "icon-sm")}
             <span><strong>Chi hôm nay:</strong> <span class="num fw-600">${NK.h.fmtMoney(fin.todayOutVnd, "VND")}</span> <button type="button" class="btn btn-xs btn-soft" style="margin-left:6px;" data-action="go-tab" data-tab="finance">+ Ghi chi tiêu</button></span>
           </div>
+          ${specialGuests.length ? `
+            <div class="brief-line">
+              ${icon("i-users", "icon-sm")}
+              <span><strong>Lưu ý đoàn (${specialGuests.length}):</strong> ${esc(specialGuests.slice(0, 3).map((x) => `${x.name} (${x.note})`).join(" · "))}${specialGuests.length > 3 ? ` +${specialGuests.length - 3}` : ""}</span>
+            </div>
+          ` : ""}
+          ${tour.visaType && hasFlightToday ? `
+            <div class="brief-line">
+              ${icon("i-file", "icon-sm")}
+              <span><strong>Visa đoàn:</strong> ${esc(tour.visaType)}${tour.visaType === "Visa đoàn tờ rời" ? " — giữ tờ gốc & xếp hàng đúng STT" : ""}</span>
+            </div>
+          ` : ""}
+          ${dailyCashNote ? `
+            <div class="brief-line">
+              ${icon("i-wallet", "icon-sm")}
+              <span><strong>Tiền mặt cầm sáng nay:</strong> ${esc(dailyCashNote)}</span>
+            </div>
+          ` : ""}
         </div>
+
+        ${birthdaysToday.length ? `
+          <div class="alert-strip success">
+            <div><strong>Sinh nhật hôm nay:</strong> ${esc(birthdaysToday.map((g) => g.name).join(", "))}! Nhớ gửi lời chúc hoặc chuẩn bị bánh nhỏ.</div>
+          </div>
+        ` : ""}
+
+        ${backupStale ? `
+          <div class="alert-strip" style="justify-content:space-between;align-items:center;">
+            <div><strong>Nhắc sao lưu:</strong> Đã hơn 14 ngày chưa tải file <code>.json</code> dự phòng.</div>
+            <button type="button" class="btn btn-xs btn-primary" data-action="export-full-backup">Sao lưu ngay</button>
+          </div>
+        ` : ""}
 
         ${day.dayAlert ? `
           <div class="alert-strip info">
@@ -496,6 +551,29 @@
         `;
       })()}
 
+      <!-- 2c. Quick 5-second departure sweep (#37) -->
+      ${(() => {
+        const items = NK.QUICK_SWEEP_ITEMS || [];
+        const checked = Array.isArray(tour.quickSweep) ? tour.quickSweep : [];
+        const done = items.filter((_, i) => checked.includes(i)).length;
+        return `
+          <details class="fold" style="margin-top:10px;">
+            <summary>
+              <span>${icon("i-check-square", "icon-sm")} <strong>Quét 5 giây trước khi rời điểm / KS</strong> <span class="text-xs muted">· ${done}/${items.length}</span></span>
+            </summary>
+            <div class="fold-body" style="padding-top:6px;">
+              ${items.map((lbl, i) => `
+                <label class="check-row" style="padding:4px 0;cursor:pointer;margin:0;">
+                  <input type="checkbox" class="check-box" ${checked.includes(i) ? "checked" : ""} data-action="toggle-quick-sweep" data-index="${i}">
+                  <span class="check-text text-sm ${checked.includes(i) ? "done" : ""}">${esc(lbl)}</span>
+                </label>
+              `).join("")}
+              ${done > 0 ? `<button type="button" class="btn btn-xs" style="margin-top:6px;" data-action="reset-quick-sweep">Bỏ tích dùng lại</button>` : ""}
+            </div>
+          </details>
+        `;
+      })()}
+
       <!-- 3. Quick Notes / Tonight Reminders -->
       ${pendingNotes.length ? `
         <section class="card card-tight" style="margin-top:12px;">
@@ -522,6 +600,7 @@
       <div class="section-heading">
         <h2>Lịch trình ${esc(`Ngày ${dayIdx + 1}`)}</h2>
         <div class="btn-row">
+          ${currentStop && !ui.reorderMode ? `<button type="button" class="btn btn-xs" data-action="jump-current-stop" title="Cuộn tới điểm đang đi / tiếp theo">↓ Điểm hiện tại</button>` : ""}
           <button type="button" class="btn btn-xs ${ui.reorderMode ? "btn-primary" : ""}" data-action="toggle-reorder">
             ${icon("i-arrow-up-down", "icon-sm")} ${ui.reorderMode ? "Xong đảo lịch" : "Đảo lịch"}
           </button>
@@ -724,6 +803,9 @@
           </button>
           <button type="button" class="btn btn-sm" data-action="open-compact-itinerary" data-day="${dayIdx}" title="Xem lịch trình siêu gọn để chụp màn hình gửi khách">
             ${icon("i-maximize", "icon-sm")} Xem gọn
+          </button>
+          <button type="button" class="btn btn-sm" data-action="jump-current-stop" title="Về đúng ngày & điểm đang đi">
+            ${icon("i-map-pin", "icon-sm")} Điểm hiện tại
           </button>
         </div>
         ${ui.reorderMode ? `

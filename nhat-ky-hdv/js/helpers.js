@@ -5,7 +5,7 @@
   "use strict";
 
   const NK = (global.NK = global.NK || {});
-  const APP_VERSION = "v11";
+  const APP_VERSION = "v12";
 
   const STOP_TYPES = {
     sight: { label: "Tham quan", icon: "i-map-pin", badge: "badge-sight" },
@@ -13,6 +13,7 @@
     meal: { label: "Nhà hàng", icon: "i-utensils", badge: "badge-meal" },
     rest: { label: "Trạm dừng", icon: "i-coffee", badge: "badge-rest" },
     flight: { label: "Sân bay / Bay", icon: "i-plane", badge: "badge-flight" },
+    medical: { label: "Y tế / Thuốc", icon: "i-shield", badge: "badge-medical" },
     transit: { label: "Di chuyển", icon: "i-route", badge: "" }
   };
 
@@ -89,6 +90,26 @@
   const EXPENSE_TAGS = ["Nước", "Vé", "Ăn uống", "Xe / Gửi xe", "Mua sắm", "Khác"];
 
   const ROOM_TYPES = ["Double", "Twin (2 giường)", "Triple / Extra bed", "Phòng đơn"];
+
+  const WEATHER_OPTIONS = ["Nắng", "Mưa", "Lạnh sâu", "Gió to", "Tuyết"];
+  const TASTE_OPTIONS = ["Rất hợp", "Vừa / Ăn được", "Hơi mặn / nhiều dầu"];
+  const HOTEL_FEATURE_OPTIONS = ["Cần ổ chuyển", "Không thang máy", "Cách âm kém", "Gần tàu điện"];
+  const VISA_TYPES = ["Visa đoàn tờ rời", "Visa dán", "E-visa", "Miễn visa"];
+  const TICKET_STATUS_OPTIONS = ["", "Chưa lấy vé", "Đã có mã QR", "Đã qua cổng"];
+  const GROUP_TAG_OPTIONS = ["Trưởng nhóm", "Lớn tuổi", "Trẻ nhỏ", "Nhắc kỹ giờ"];
+  const QUICK_SWEEP_ITEMS = [
+    "Thu đủ thẻ phòng",
+    "Đủ vali lên cốp",
+    "Đủ khách & hộ chiếu",
+    "Không quên đồ / cờ / máy"
+  ];
+  const INCIDENT_TEMPLATES = [
+    { key: "health", label: "Khách ốm / Chấn thương", what: "[Y tế] Khách (tên/phòng): ... Triệu chứng: ...", action: "Đã hỗ trợ sơ cứu / đưa đi phòng khám / liên hệ bảo hiểm: ..." },
+    { key: "lost", label: "Thất lạc đồ / Hộ chiếu", what: "[Thất lạc] Khách (tên/phòng): ... Vật bị mất: ... Nơi phát hiện: ...", action: "Đã quay lại tìm / báo lễ tân / trình báo công an: ..." },
+    { key: "delay", label: "Trễ / Hủy chuyến", what: "[Chuyến bay] Chuyến: ... Trễ từ ... sang ...", action: "Đã thông báo đoàn, điều hành & điều chỉnh xe đón: ..." },
+    { key: "complaint", label: "Phàn nàn KS / Ăn", what: "[Dịch vụ] Địa điểm: ... Nội dung khách góp ý: ...", action: "Đã làm việc với quản lý / đổi phòng / bổ sung món: ..." },
+    { key: "bus", label: "Sự cố xe", what: "[Xe đoàn] Biển số: ... Tình trạng: ... Vị trí: ...", action: "Đã liên hệ điều hành đổi xe / xử lý kỹ thuật: ..." }
+  ];
 
   const DEFAULT_CURRENCIES = ["VND", "RMB", "USD", "THB", "JPY", "KRW", "EUR"];
 
@@ -673,6 +694,72 @@
     });
   }
 
+  function parseFirstTimeMins(timeStr) {
+    const m = String(timeStr || "").match(/(\d{1,2}):(\d{2})/);
+    if (!m) return null;
+    const h = parseInt(m[1], 10);
+    const min = parseInt(m[2], 10);
+    if (h > 23 || min > 59) return null;
+    return h * 60 + min;
+  }
+
+  function getAirportArrivalHint(timeStr) {
+    const mins = parseFirstTimeMins(timeStr);
+    if (mins === null) return "";
+    const target = ((mins - 180) % 1440 + 1440) % 1440;
+    return `${String(Math.floor(target / 60)).padStart(2, "0")}:${String(target % 60).padStart(2, "0")}`;
+  }
+
+  function generateZaloTemplate(kind, tour, dayIndex) {
+    if (!tour) return "";
+    if (kind === "brief" && NK.store && NK.store.generateZaloBrief) {
+      return NK.store.generateZaloBrief(tour, dayIndex);
+    }
+    const dep = tour.departureDate ? fmtDateShort(tour.departureDate) : "[ngày đi]";
+    const fo = tour.flightOut || {};
+    const c = tour.contacts || {};
+    const day = tour.days && tour.days[dayIndex];
+    const firstStop = day && (day.stops || []).find((s) => s.type !== "transit" && s.status !== "moved" && s.time);
+    const meetTime = (firstStop && firstStop.time) || c.busStartTime || "[giờ]";
+    if (kind === "before-flight") {
+      const arr = fo.time ? getAirportArrivalHint(fo.time) : "[giờ có mặt]";
+      return [
+        `Kính chào Quý khách đoàn ${tour.title}!`,
+        `Ngày khởi hành: ${dep}.`,
+        fo.flightNo ? `• Chuyến bay: ${fo.flightNo}${fo.terminal ? ` (${fo.terminal})` : ""}${fo.time ? ` lúc ${fo.time}` : ""}.` : "• Chuyến bay: [nhập số hiệu chuyến bay].",
+        `• Quý khách vui lòng có mặt tại sân bay trước ${arr} để làm thủ tục.`,
+        `• Hành lý & giấy tờ: Hộ chiếu gốc (còn hạn ≥ 6 tháng), ${tour.visaType || "visa đoàn"}, không để pin dự phòng trong hành lý ký gửi.`,
+        "Chúc Quý khách chuẩn bị chu đáo và có chuyến đi thật vui vẻ!"
+      ].join("\n");
+    }
+    if (kind === "checkout") {
+      return [
+        `Kính gửi Quý khách lưu ý trả phòng (check-out) sáng mai:`,
+        `• Giờ tập trung & gửi hành lý tại sảnh: ${meetTime}.`,
+        "• Quý khách vui lòng kiểm tra kỹ: hộ chiếu, tiền/tư trang trong két sắt, sạc điện thoại, đồ trong nhà tắm và gửi lại đầy đủ thẻ phòng.",
+        "• Nếu có dùng đồ minibar trong phòng vui lòng thanh toán trực tiếp tại lễ tân.",
+        "Trân trọng cảm ơn Quý khách!"
+      ].join("\n");
+    }
+    if (kind === "bus-call") {
+      return [
+        `Kính mời Quý khách tập trung ra xe lúc ${meetTime}!`,
+        c.busPlate ? `• Biển số xe đoàn: ${c.busPlate}.` : "• Biển số xe: [nhập biển số].",
+        "• Điểm hẹn: [nhập cổng / bãi xe].",
+        "• Quý khách lưu ý kiểm tra kỹ đồ cá nhân và hộ chiếu trước khi rời điểm. Cảm ơn Quý khách!"
+      ].join("\n");
+    }
+    if (kind === "thank-you") {
+      return [
+        `Kính gửi Quý khách đoàn ${tour.title},`,
+        "Hành trình của chúng ta đã khép lại an toàn và nhiều kỷ niệm đẹp.",
+        "Xin chân thành cảm ơn Quý khách đã luôn đồng hành, đúng giờ và tạo nên không khí thật ấm áp suốt chuyến đi.",
+        "Chúc Quý khách thật nhiều sức khỏe, bình an và hẹn gặp lại trên những hành trình tiếp theo!"
+      ].join("\n");
+    }
+    return "";
+  }
+
   function getTourTzOffset(tour) {
     if (tour && tour.tzOffset !== undefined && tour.tzOffset !== null && tour.tzOffset !== "" && !isNaN(Number(tour.tzOffset))) {
       return Number(tour.tzOffset);
@@ -972,11 +1059,16 @@
       hotelWifi: "",
       hotelBreakfast: "",
       hotelCheckout: "",
+      hotelFeatures: [],
+      roomHdv: "",
+      roomLocal: "",
+      roomDriver: "",
       hotelGuestNotes: "",
       pros: "",
       cons: "",
       nearbyEvening: "",
       // Meal / Rest specific
+      tasteTag: "",
       tasteSpeed: "",
       parkingStaff: "",
       // Flight specific
@@ -1001,10 +1093,17 @@
       flightServiceNote: "",
       businessPerks: "",
       taxRefund: "",
+      airportProc: "",
+      luggageSmoking: "",
+      ticketStatus: "",
       // Transit specific
       distance: "",
       duration: "",
+      actualDrive: "",
+      noWcStretch: false,
       // Common ratings & metadata
+      weather: "",
+      isLessonStar: false,
       rating: 0,
       preference: "", // "good" | "avoid" | ""
       tags: [],
@@ -1065,6 +1164,17 @@
           time = tm[1].replace(/h/i, ":").padStart(5, "0");
           body = tm[2].trim();
         }
+        // #106: Recognize Sáng / Trưa / Chiều / Tối / Nghỉ đêm prefixes
+        const periodMatch = body.match(/^(sáng|trưa|chiều|tối|đêm)\s*[:\-–—]\s*(.+)$/i);
+        let periodHint = "";
+        if (periodMatch) {
+          periodHint = periodMatch[1].toLowerCase();
+          body = periodMatch[2].trim();
+          if (!time) {
+            const pMap = { "sáng": "08:00", "trưa": "12:00", "chiều": "14:00", "tối": "18:30", "đêm": "21:00" };
+            time = pMap[periodHint] || "";
+          }
+        }
         if (!body) continue;
         // Split title and note if separated by ":" or " - "
         let title = body;
@@ -1074,7 +1184,9 @@
           title = sep[1].trim();
           summary = sep[2].trim();
         }
-        const type = guessStopType(body);
+        let type = guessStopType(body);
+        if (type === "sight" && /^(nghỉ đêm|về khách sạn|nhận phòng|check[\s-]?in)/i.test(body)) type = "hotel";
+        else if (type === "sight" && (periodHint === "trưa" || periodHint === "tối") && /^(ăn|dùng bữa|buffet|lẩu)/i.test(body)) type = "meal";
         const docs = [];
         if (/hộ chiếu gốc/i.test(body)) docs.push("Hộ chiếu gốc");
         else if (/hộ chiếu/i.test(body)) docs.push("Ảnh hộ chiếu");
@@ -1323,6 +1435,14 @@
   NK.RULE_TAG_OPTIONS = RULE_TAG_OPTIONS;
   NK.EXPENSE_TAGS = EXPENSE_TAGS;
   NK.ROOM_TYPES = ROOM_TYPES;
+  NK.WEATHER_OPTIONS = WEATHER_OPTIONS;
+  NK.TASTE_OPTIONS = TASTE_OPTIONS;
+  NK.HOTEL_FEATURE_OPTIONS = HOTEL_FEATURE_OPTIONS;
+  NK.VISA_TYPES = VISA_TYPES;
+  NK.TICKET_STATUS_OPTIONS = TICKET_STATUS_OPTIONS;
+  NK.GROUP_TAG_OPTIONS = GROUP_TAG_OPTIONS;
+  NK.QUICK_SWEEP_ITEMS = QUICK_SWEEP_ITEMS;
+  NK.INCIDENT_TEMPLATES = INCIDENT_TEMPLATES;
   NK.DEFAULT_CURRENCIES = DEFAULT_CURRENCIES;
   NK.EXTRA_CURRENCY_PRESETS = EXTRA_CURRENCY_PRESETS;
   NK.CURRENCY_LABELS = CURRENCY_LABELS;
@@ -1360,6 +1480,9 @@
     downloadFile,
     toast,
     shiftTimeString,
+    parseFirstTimeMins,
+    getAirportArrivalHint,
+    generateZaloTemplate,
     getTourTzOffset,
     formatHmFromDate,
     formatDualClock,

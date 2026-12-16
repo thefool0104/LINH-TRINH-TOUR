@@ -270,9 +270,17 @@
           <label>Địa chỉ</label>
           <input type="text" class="input input-sm" data-df="address" value="${esc(d.address)}">
         </div>
-        <div class="field">
-          <label>Thủ tục vào cổng / Đổi vé đoàn</label>
-          <input type="text" class="input input-sm" data-df="ticketing" value="${esc(d.ticketing)}" placeholder="Cổng Đông/Tây? Đổi vé ở đâu? Có lối HDV riêng?">
+        <div class="grid-2">
+          <div class="field">
+            <label>Thủ tục vào cổng / Đổi vé đoàn</label>
+            <input type="text" class="input input-sm" data-df="ticketing" value="${esc(d.ticketing)}" placeholder="Cổng Đông/Tây? Đổi vé ở đâu? Có lối HDV riêng?">
+          </div>
+          <div class="field">
+            <label>Trạng thái vé đặt trước</label>
+            <select class="select select-sm" data-df="ticketStatus">
+              ${(NK.TICKET_STATUS_OPTIONS || [""]).map((opt) => `<option value="${esc(opt)}" ${(d.ticketStatus || "") === opt ? "selected" : ""}>${opt ? esc(opt) : "-- Không áp dụng --"}</option>`).join("")}
+            </select>
+          </div>
         </div>
         <div class="grid-2">
           <div class="field">
@@ -328,6 +336,10 @@
               ${!isPlace && !editorCtx.isNew && d.planB ? `<button type="button" class="btn btn-sm btn-soft" data-action="ed-swap-planb" title="Hoán đổi Plan B lên làm điểm chính">→ Đổi ngay</button>` : ""}
             </div>
           </div>
+        </div>
+        <div class="field">
+          <label>Tủ gửi vali / Chỗ hút thuốc / Tiện ích thêm</label>
+          <input type="text" class="input input-sm" data-df="luggageSmoking" value="${esc(d.luggageSmoking || "")}" placeholder="VD: Cấm hút thuốc toàn khu · Có tủ gửi đồ cổng Đông">
         </div>
         <div class="grid-2">
           <div class="field">
@@ -386,6 +398,17 @@
           </div>
         </div>
         <div class="field">
+          <label>Đặc điểm nhanh của khách sạn</label>
+          <div class="chip-group">
+            ${(NK.HOTEL_FEATURE_OPTIONS || []).map((opt) => `<button type="button" class="chip ${(d.hotelFeatures || []).includes(opt) ? "selected" : ""}" style="font-size:11.5px;padding:3px 9px;" data-action="ed-toggle-arr" data-field="hotelFeatures" data-val="${esc(opt)}">${esc(opt)}</button>`).join("")}
+          </div>
+        </div>
+        <div class="grid-3">
+          <div class="field"><label>Phòng HDV</label><input type="text" class="input input-sm" data-df="roomHdv" value="${esc(d.roomHdv || "")}" placeholder="VD: 508"></div>
+          <div class="field"><label>Phòng Local Guide</label><input type="text" class="input input-sm" data-df="roomLocal" value="${esc(d.roomLocal || "")}" placeholder="VD: 509"></div>
+          <div class="field"><label>Phòng Tài xế</label><input type="text" class="input input-sm" data-df="roomDriver" value="${esc(d.roomDriver || "")}" placeholder="VD: 204"></div>
+        </div>
+        <div class="field">
           <label>Dặn dò của khách sạn đối với khách</label>
           <textarea class="textarea" data-df="hotelGuestNotes" placeholder="Giờ ăn sáng, mật khẩu Wi-Fi, thẻ từ, tiền cọc phòng, City Tax, thang máy, bàn chải...">${esc(d.hotelGuestNotes)}</textarea>
         </div>
@@ -431,6 +454,9 @@
       typeSpecificCore = `
         <div class="field">
           <label>${type === "rest" ? "Đồ ăn / Cà phê / Mức độ sạch sẽ" : "Khẩu vị & Tốc độ lên món"}</label>
+          <div class="chip-group" style="margin-bottom:6px;">
+            ${(NK.TASTE_OPTIONS || []).map((opt) => `<button type="button" class="chip ${d.tasteTag === opt ? "selected" : ""}" style="font-size:11.5px;padding:3px 9px;" data-action="ed-set-val" data-field="tasteTag" data-val="${esc(d.tasteTag === opt ? "" : opt)}">${esc(opt)}</button>`).join("")}
+          </div>
           <textarea class="textarea" data-df="tasteSpeed" placeholder="${type === "rest" ? "Có cà phê, đồ ăn nóng không? Sạch sẽ không?" : "Hợp khẩu vị khách Việt không? Lên món nhanh/chậm? Món nào nên dặn bếp?"}">${esc(d.tasteSpeed)}</textarea>
         </div>
         <div class="field">
@@ -564,9 +590,19 @@
           <label>Giấy tờ cần mang</label>
           <div class="chip-group">${docChips}</div>
         </div>
+        <div class="grid-2">
+          <div class="field">
+            <label>Vị trí hoàn thuế (Tax Refund)</label>
+            <input type="text" class="input input-sm" data-df="taxRefund" value="${esc(d.taxRefund)}">
+          </div>
+          <div class="field">
+            <label>Phòng chờ / Gửi vali / Hút thuốc</label>
+            <input type="text" class="input input-sm" data-df="luggageSmoking" value="${esc(d.luggageSmoking || "")}" placeholder="VD: Phòng chờ tầng 3, gửi vali cổng D">
+          </div>
+        </div>
         <div class="field">
-          <label>Vị trí hoàn thuế (Tax Refund)</label>
-          <input type="text" class="input input-sm" data-df="taxRefund" value="${esc(d.taxRefund)}">
+          <label>Thủ tục sân bay (XNC, vân tay, tàu nội khu...)</label>
+          <textarea class="textarea" style="min-height:54px;" data-df="airportProc" placeholder="VD: Máy lấy vân tay bên trái, đi tàu điện sang khu E mất 10p...">${esc(d.airportProc || "")}</textarea>
         </div>
         <div class="field">
           <label>Tóm tắt / Quầy check-in / Điểm hẹn</label>
@@ -582,9 +618,22 @@
           <textarea class="textarea" style="min-height:60px;" data-df="notes">${esc(d.notes)}</textarea>
         </div>
       `;
-    } else if (type === "transit") {
+    } else if (type === "medical") {
       typeSpecificCore = `
         <div class="grid-2">
+          <div class="field"><label>Thành phố / Khu vực</label><input type="text" class="input input-sm" data-df="city" value="${esc(d.city)}" placeholder="VD: Bắc Kinh"></div>
+          <div class="field"><label>SĐT liên hệ / Cấp cứu</label><input type="tel" class="input input-sm" data-df="phone" value="${esc(d.phone)}"></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>Địa chỉ</label><input type="text" class="input input-sm" data-df="address" value="${esc(d.address)}"></div>
+          <div class="field"><label>Địa chỉ bản địa (cho taxi đọc)</label><input type="text" class="input input-sm" data-df="localAddress" value="${esc(d.localAddress)}"></div>
+        </div>
+        <div class="field"><label>Giờ mở cửa (VD: 24/24)</label><input type="text" class="input input-sm" data-df="hours" value="${esc(d.hours)}" placeholder="VD: Mở 24/24"></div>
+        <div class="field"><label>Ghi chú (hiệu thuốc / bệnh viện)</label><textarea class="textarea" data-df="notes" placeholder="Có nói tiếng Anh không? Gần khách sạn nào? Nhận bảo hiểm?...">${esc(d.notes)}</textarea></div>
+      `;
+    } else if (type === "transit") {
+      typeSpecificCore = `
+        <div class="grid-3">
           <div class="field">
             <label>Quãng đường</label>
             <input type="text" class="input input-sm" data-df="distance" value="${esc(d.distance)}" placeholder="VD: ~140 km">
@@ -593,6 +642,16 @@
             <label>Thời lượng dự kiến</label>
             <input type="text" class="input input-sm" data-df="duration" value="${esc(d.duration)}" placeholder="VD: ~3 tiếng">
           </div>
+          <div class="field">
+            <label>Chạy xe thực tế</label>
+            <input type="text" class="input input-sm" data-df="actualDrive" value="${esc(d.actualDrive || "")}" placeholder="VD: 2h45">
+          </div>
+        </div>
+        <div class="field">
+          <label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer;">
+            <input type="checkbox" data-df="noWcStretch" ${d.noWcStretch ? "checked" : ""} style="width:16px;height:16px;accent-color:var(--primary);">
+            <span>Chặng dài <strong>không có trạm dừng WC</strong> (nhắc khách đi trước khi lên xe)</span>
+          </label>
         </div>
         <div class="field">
           <label>Ghi chú cung đường</label>
@@ -605,7 +664,19 @@
       `;
     }
 
-    const ratingBlock = ["sight", "hotel", "meal", "rest", "flight"].includes(type) ? `
+    const ratingBlock = ["sight", "hotel", "meal", "rest", "flight", "medical"].includes(type) ? `
+      <div class="field" style="margin-top:8px;">
+        <label>Thời tiết thực tế (tùy chọn)</label>
+        <div class="chip-group">
+          ${(NK.WEATHER_OPTIONS || []).map((w) => `<button type="button" class="chip ${d.weather === w ? "selected" : ""}" style="font-size:11.5px;padding:3px 9px;" data-action="ed-set-val" data-field="weather" data-val="${esc(d.weather === w ? "" : w)}">${esc(w)}</button>`).join("")}
+        </div>
+      </div>
+      <div class="field">
+        <label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer;">
+          <input type="checkbox" data-df="isLessonStar" ${d.isLessonStar ? "checked" : ""} style="width:16px;height:16px;accent-color:var(--primary);">
+          <span>Gắn dấu <strong>★ Rút kinh nghiệm</strong> (tự gom vào trang tóm tắt cuối tour)</span>
+        </label>
+      </div>
       <div class="grid-2" style="margin-top:8px;">
         <div class="field">
           <label>Chấm điểm cá nhân</label>
@@ -754,7 +825,7 @@
               </details>
             ` : ""}
 
-            ${!isPlace && ["sight", "hotel", "meal", "rest", "flight"].includes(type) ? `
+            ${!isPlace && ["sight", "hotel", "meal", "rest", "flight", "medical"].includes(type) ? `
               <div class="field" style="margin-top:12px;">
                 <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
                   <input type="checkbox" id="df-sync-kb" ${editorCtx.syncToKb ? "checked" : ""} style="width:17px;height:17px;accent-color:var(--primary);">
@@ -889,6 +960,13 @@
               <label>Múi giờ địa phương</label>
               <select name="tzOffset" class="select">${tzOffsetOptions("")}</select>
             </div>
+          </div>
+          <div class="field">
+            <label>Loại visa đoàn (tùy chọn)</label>
+            <select name="visaType" class="select">
+              <option value="">-- Không chọn --</option>
+              ${(NK.VISA_TYPES || []).map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join("")}
+            </select>
           </div>
         </form>
       `;
@@ -1036,9 +1114,18 @@
               <div class="field"><label>Ngày khởi hành</label><input type="date" name="departureDate" class="input" value="${esc(t.departureDate || "")}"></div>
               <div class="field"><label>Thời lượng</label><input type="text" name="durationText" class="input" value="${esc(t.durationText || "")}" placeholder="VD: 6 Ngày 5 Đêm"></div>
             </div>
-            <div class="field">
-              <label>Múi giờ địa phương (hiển thị đồng hồ 2 múi giờ)</label>
-              <select name="tzOffset" class="select">${tzOffsetOptions(t.tzOffset)}</select>
+            <div class="grid-2">
+              <div class="field">
+                <label>Múi giờ địa phương</label>
+                <select name="tzOffset" class="select">${tzOffsetOptions(t.tzOffset)}</select>
+              </div>
+              <div class="field">
+                <label>Loại visa đoàn</label>
+                <select name="visaType" class="select">
+                  <option value="">-- Không chọn --</option>
+                  ${(NK.VISA_TYPES || []).map((v) => `<option value="${esc(v)}" ${t.visaType === v ? "selected" : ""}>${esc(v)}</option>`).join("")}
+                </select>
+              </div>
             </div>
             <div class="field">
               <label>Thanh ghim vàng cố định (hiện trên mọi tab — để trống để ẩn)</label>
@@ -1259,9 +1346,12 @@
             <div class="divider"></div>
             <div class="fw-700 text-sm" style="margin-bottom:6px;">Lịch sử đảo lịch (${logs.length})</div>
             ${logs.length ? logs.map((l) => `
-              <div class="text-sm" style="padding:5px 0;border-bottom:1px solid var(--border);">
-                <span class="text-xs muted num">${fmtDateTime(l.at)}</span> — ${esc(l.text)}
-                ${l.reason ? `<div class="text-xs muted">Lý do: ${esc(l.reason)}</div>` : ""}
+              <div class="text-sm" style="padding:5px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
+                <div>
+                  <span class="text-xs muted num">${fmtDateTime(l.at)}</span> — ${esc(l.text)}
+                  ${l.reason ? `<div class="text-xs muted">Lý do: ${esc(l.reason)}</div>` : ""}
+                </div>
+                <button type="button" class="badge ${l.reportedAt ? "badge-success" : ""}" style="flex-shrink:0;" data-action="toggle-log-reported" data-id="${esc(l.id)}">${l.reportedAt ? `✓ Báo ĐH ${NK.h.formatHmFromDate(l.reportedAt)}` : "Báo ĐH"}</button>
               </div>
             `).join("") : `<p class="text-sm muted">Chưa có thao tác đảo lịch nào.</p>`}
           </div>
@@ -1288,6 +1378,16 @@
             <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
           </div>
           <div class="modal-body">
+            <div class="field">
+              <label>Chọn nhanh mẫu tin</label>
+              <div class="chip-group">
+                <button type="button" class="chip selected" style="font-size:11.5px;padding:3px 9px;" data-action="zalo-tpl" data-kind="brief">Lịch ngày này</button>
+                <button type="button" class="chip" style="font-size:11.5px;padding:3px 9px;" data-action="zalo-tpl" data-kind="before-flight">Trước ngày bay</button>
+                <button type="button" class="chip" style="font-size:11.5px;padding:3px 9px;" data-action="zalo-tpl" data-kind="checkout">Check-out</button>
+                <button type="button" class="chip" style="font-size:11.5px;padding:3px 9px;" data-action="zalo-tpl" data-kind="bus-call">Hẹn ra xe</button>
+                <button type="button" class="chip" style="font-size:11.5px;padding:3px 9px;" data-action="zalo-tpl" data-kind="thank-you">Kết tour</button>
+              </div>
+            </div>
             <div class="field">
               <label>Chọn ngày muốn gửi</label>
               <select class="select select-sm" data-action="zalo-change-day">
@@ -1418,6 +1518,13 @@
             </div>
             <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
           </div>
+          <div style="padding:0 16px 8px;">
+            <div class="chip-group">
+              ${[["all", "Tất cả"], ["tour", "Tour này"], ["places", "Kho"], ["contacts", "Danh bạ"], ["finance", "Chi tiêu"]].map(([k, lbl]) => `
+                <button type="button" class="chip ${(NK.ui.searchScope || "all") === k ? "selected" : ""}" style="font-size:11.5px;padding:3px 9px;" data-action="gs-set-scope" data-scope="${k}">${lbl}</button>
+              `).join("")}
+            </div>
+          </div>
           <div class="modal-body" id="global-search-results">
             <p class="text-sm muted" style="text-align:center;margin:24px 0;">Gõ từ khóa (VD: <em>hộ chiếu, cọc phòng, vịt quay, bậc thang, ăn chay</em>) để tìm trên toàn bộ ứng dụng.</p>
           </div>
@@ -1441,45 +1548,58 @@
       return;
     }
     const state = NK.store.getState();
+    const scope = (NK.ui && NK.ui.searchScope) || "all";
+    const activeTour = NK.store.getActiveTour();
     const hits = [];
 
-    for (const p of (state.places || [])) {
-      const blob = [p.title, p.localName, p.city, p.address, p.summary, p.notes, p.wcNote, p.hotelGuestNotes, p.pros, p.cons, p.airline, p.flightNo, p.aircraftMaker, p.aircraftModel, p.businessPerks, (p.tags || []).join(" ")].join(" ").toLowerCase();
-      if (blob.includes(q)) {
-        hits.push({ group: "Kho cá nhân", title: p.title, sub: [p.city, p.summary || p.pros || p.notes].filter(Boolean).join(" · "), action: `data-action="gs-open-place" data-id="${esc(p.id)}"` });
+    if (scope === "all" || scope === "places") {
+      for (const p of (state.places || [])) {
+        const blob = [p.title, p.localName, p.city, p.address, p.summary, p.notes, p.wcNote, p.hotelGuestNotes, p.pros, p.cons, p.airline, p.flightNo, p.aircraftMaker, p.aircraftModel, p.businessPerks, (p.tags || []).join(" ")].join(" ").toLowerCase();
+        if (blob.includes(q)) {
+          hits.push({ group: "Kho cá nhân", title: p.title, sub: [p.city, p.summary || p.pros || p.notes].filter(Boolean).join(" · "), action: `data-action="gs-open-place" data-id="${esc(p.id)}"` });
+        }
       }
     }
 
-    for (const t of (state.tours || [])) {
-      t.days.forEach((d, di) => {
-        d.stops.forEach((s) => {
-          const blob = [s.title, s.localName, s.summary, s.notes, s.rules, s.wcNote, s.hotelGuestNotes, s.airline, s.flightNo, s.aircraftMaker, s.aircraftModel, s.businessPerks, (s.docs || []).join(" ")].join(" ").toLowerCase();
-          if (blob.includes(q)) {
-            hits.push({ group: `Lịch trình · ${t.title}`, title: s.title, sub: `${d.title}${s.notes ? " · " + s.notes : ""}`, action: `data-action="gs-open-stop" data-tour="${esc(t.id)}" data-day="${di}" data-stop="${esc(s.id)}"` });
+    const toursToScan = scope === "tour" ? (activeTour ? [activeTour] : []) : (state.tours || []);
+    if (scope === "all" || scope === "tour" || scope === "finance") {
+      for (const t of toursToScan) {
+        if (scope !== "finance") {
+          t.days.forEach((d, di) => {
+            d.stops.forEach((s) => {
+              const blob = [s.title, s.localName, s.summary, s.notes, s.rules, s.wcNote, s.hotelGuestNotes, s.airline, s.flightNo, s.aircraftMaker, s.aircraftModel, s.businessPerks, (s.docs || []).join(" ")].join(" ").toLowerCase();
+              if (blob.includes(q)) {
+                hits.push({ group: `Lịch trình · ${t.title}`, title: s.title, sub: `${d.title}${s.notes ? " · " + s.notes : ""}`, action: `data-action="gs-open-stop" data-tour="${esc(t.id)}" data-day="${di}" data-stop="${esc(s.id)}"` });
+              }
+            });
+          });
+          (t.groups || []).forEach((g) => {
+            const blob = [g.name, g.guestNames, g.rooms, g.note, g.phone].join(" ").toLowerCase();
+            if (blob.includes(q)) {
+              hits.push({ group: `Nhóm · ${t.title}`, title: `${g.name} (${g.pax} kh)`, sub: [g.rooms, g.note].filter(Boolean).join(" · "), action: `data-action="gs-go-tab" data-tour="${esc(t.id)}" data-tab="ops" data-sub="groups"` });
+            }
+          });
+        }
+        (t.finance.expenses || []).forEach((e) => {
+          if (`${e.note || ""} ${e.tag || ""}`.toLowerCase().includes(q)) {
+            hits.push({ group: `Chi tiêu · ${t.title}`, title: e.note, sub: fmtMoney(e.amount, e.currency), action: `data-action="gs-go-tab" data-tour="${esc(t.id)}" data-tab="finance"` });
           }
         });
-      });
-      (t.groups || []).forEach((g) => {
-        const blob = [g.name, g.rooms, g.note, g.phone].join(" ").toLowerCase();
-        if (blob.includes(q)) {
-          hits.push({ group: `Nhóm · ${t.title}`, title: `${g.name} (${g.pax} kh)`, sub: [g.rooms, g.note].filter(Boolean).join(" · "), action: `data-action="gs-go-tab" data-tour="${esc(t.id)}" data-tab="ops" data-sub="groups"` });
+        if (scope !== "finance") {
+          (t.incidents || []).forEach((inc) => {
+            if (`${inc.what} ${inc.action} ${inc.lesson}`.toLowerCase().includes(q)) {
+              hits.push({ group: `Sự cố · ${t.title}`, title: inc.what, sub: inc.action || inc.lesson || "", action: `data-action="gs-go-tab" data-tour="${esc(t.id)}" data-tab="vault" data-sub="summary"` });
+            }
+          });
         }
-      });
-      (t.finance.expenses || []).forEach((e) => {
-        if (String(e.note || "").toLowerCase().includes(q)) {
-          hits.push({ group: `Chi tiêu · ${t.title}`, title: e.note, sub: fmtMoney(e.amount, e.currency), action: `data-action="gs-go-tab" data-tour="${esc(t.id)}" data-tab="finance"` });
-        }
-      });
-      (t.incidents || []).forEach((inc) => {
-        if (`${inc.what} ${inc.action} ${inc.lesson}`.toLowerCase().includes(q)) {
-          hits.push({ group: `Sự cố · ${t.title}`, title: inc.what, sub: inc.action || inc.lesson || "", action: `data-action="gs-go-tab" data-tour="${esc(t.id)}" data-tab="vault" data-sub="summary"` });
-        }
-      });
+      }
     }
 
-    for (const c of (state.trustedContacts || [])) {
-      if (`${c.name} ${c.role} ${c.city} ${c.phone} ${c.note}`.toLowerCase().includes(q)) {
-        hits.push({ group: "Danh bạ tin cậy", title: c.name, sub: [c.role, c.city, c.phone].filter(Boolean).join(" · "), action: `data-action="gs-go-tab" data-tab="vault" data-sub="contacts"` });
+    if (scope === "all" || scope === "contacts") {
+      for (const c of (state.trustedContacts || [])) {
+        if (`${c.name} ${c.role} ${c.city} ${c.phone} ${c.note}`.toLowerCase().includes(q)) {
+          hits.push({ group: "Danh bạ tin cậy", title: c.name, sub: [c.role, c.city, c.phone].filter(Boolean).join(" · "), action: `data-action="gs-go-tab" data-tab="vault" data-sub="contacts"` });
+        }
       }
     }
 
@@ -1594,9 +1714,13 @@
               ${currencies.map((c) => {
                 const isDefault = (NK.DEFAULT_CURRENCIES || []).includes(c);
                 const canDelete = c !== pf && c !== "USD" && !isDefault;
+                const prevR = NK.store.getPreviousTourRate(c, tour.id);
                 return `
                   <div class="check-row" style="align-items:center;padding:6px 0;">
-                    <span class="fw-700 text-sm" style="width:52px;">${esc(c)}</span>
+                    <div style="width:62px;">
+                      <div class="fw-700 text-sm">${esc(c)}</div>
+                      ${prevR ? `<div class="muted num" style="font-size:10px;">Trước: ${NK.h.fmtNum(prevR)}</div>` : ""}
+                    </div>
                     <span class="text-xs muted">1 ${esc(c)} =</span>
                     <input type="number" step="any" class="input input-sm num" style="flex:1;min-width:90px;text-align:right;" value="${Number(rates[c]) || 0}" data-action="update-rate" data-cur="${esc(c)}" aria-label="Tỷ giá ${esc(c)}">
                     <span class="text-xs muted">₫</span>
@@ -1637,8 +1761,14 @@
                 ${tour.days.map((d, i) => `<option value="${i}" ${i === tour.activeDayIndex ? "selected" : ""}>Ngày ${i + 1}: ${NK.h.esc(d.title)}</option>`).join("")}
               </select>
             </div>
-            <div class="field"><label>Chuyện gì đã xảy ra? *</label><textarea name="what" class="textarea" required placeholder="VD: Khách làm rơi hộ chiếu / Xe hỏng giữa đường..."></textarea></div>
-            <div class="field"><label>Đã xử lý như thế nào?</label><textarea name="action" class="textarea" placeholder="Các bước xử lý, thời gian/chi phí phát sinh..."></textarea></div>
+            <div class="field">
+              <label>Chọn nhanh mẫu sự cố</label>
+              <div class="chip-group">
+                ${(NK.INCIDENT_TEMPLATES || []).map((tpl) => `<button type="button" class="chip" style="font-size:11.5px;padding:3px 9px;" data-action="inc-fill-tpl" data-key="${NK.h.esc(tpl.key)}">${NK.h.esc(tpl.label)}</button>`).join("")}
+              </div>
+            </div>
+            <div class="field"><label>Chuyện gì đã xảy ra? *</label><textarea id="inc-what" name="what" class="textarea" required placeholder="VD: Khách làm rơi hộ chiếu / Xe hỏng giữa đường..."></textarea></div>
+            <div class="field"><label>Đã xử lý như thế nào?</label><textarea id="inc-action" name="action" class="textarea" placeholder="Các bước xử lý, thời gian/chi phí phát sinh..."></textarea></div>
             <div class="field"><label>Bài học rút ra cho lần sau</label><textarea name="lesson" class="textarea" style="min-height:60px;"></textarea></div>
           </form>
           <div class="modal-footer">
@@ -2220,6 +2350,121 @@
     `;
   }
 
+  function openSplitCalcModal() {
+    const tour = NK.store.getActiveTour();
+    const { esc, icon, fmtMoney } = NK.h;
+    const pf = (tour && tour.finance && tour.finance.primaryForeign) || "RMB";
+    const pax = (tour && NK.store.getTotalPax(tour)) || 1;
+    const curs = NK.store.getTourCurrencies(tour);
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel" data-stop-propagation="1" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <h2 class="modal-title">Máy tính chia tiền nhanh</h2>
+            <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
+          </div>
+          <div class="modal-body">
+            <div class="grid-3">
+              <div class="field"><label>Tổng tiền</label><input type="text" inputmode="decimal" id="sc-total" class="input num" placeholder="VD: 1280" autofocus></div>
+              <div class="field"><label>Tiền tệ</label><select id="sc-cur" class="select">${curs.map((c) => `<option value="${esc(c)}" ${c === pf ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+              <div class="field"><label>Chia cho (khách/người)</label><input type="number" id="sc-pax" class="input num" min="1" value="${pax}"></div>
+            </div>
+            <div class="stat-box" id="sc-result" style="text-align:center;margin-top:8px;">
+              <div class="stat-label">Mỗi người cần đóng</div>
+              <div class="stat-value">0</div>
+              <div class="stat-sub">Nhập tổng tiền để tính</div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm" data-action="close-modal">Đóng</button>
+            <button type="button" class="btn btn-sm btn-primary" data-action="sc-copy">${icon("i-copy", "icon-sm")} Copy kết quả</button>
+          </div>
+        </div>
+      </div>
+    `;
+    const recalc = () => {
+      const tot = NK.h.evalSimpleAmount((document.getElementById("sc-total") || {}).value);
+      const cur = (document.getElementById("sc-cur") || {}).value || pf;
+      const n = Math.max(1, Number((document.getElementById("sc-pax") || {}).value) || 1);
+      const each = Math.round((tot / n) * 100) / 100;
+      const rates = tour ? NK.store.getEffectiveRates(tour) : { VND: 1 };
+      const vnd = cur === "VND" ? each : each * (Number(rates[cur]) || 0);
+      const box = document.getElementById("sc-result");
+      if (box) {
+        box.innerHTML = `<div class="stat-label">Mỗi người cần đóng (${n} phần)</div><div class="stat-value">${esc(fmtMoney(each, cur))}</div>${cur !== "VND" && vnd > 0 ? `<div class="stat-sub">≈ ${esc(fmtMoney(vnd, "VND"))} / người</div>` : ""}`;
+        box.dataset.copy = `Chia ${fmtMoney(tot, cur)} / ${n} người = ${fmtMoney(each, cur)} / người${cur !== "VND" && vnd > 0 ? ` (≈ ${fmtMoney(vnd, "VND")})` : ""}`;
+      }
+    };
+    ["sc-total", "sc-cur", "sc-pax"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("input", recalc);
+      if (el) el.addEventListener("change", recalc);
+    });
+    const inp = document.getElementById("sc-total");
+    if (inp) setTimeout(() => inp.focus(), 40);
+  }
+
+  function openExchangeLogModal() {
+    const tour = NK.store.getActiveTour();
+    if (!tour) return;
+    const { esc, icon, fmtMoney, fmtNum } = NK.h;
+    const logs = tour.exchangeLogs || [];
+    const pf = (tour.finance && tour.finance.primaryForeign) || "RMB";
+    const curs = NK.store.getTourCurrencies(tour).filter((c) => c !== "VND");
+    const usedCurs = Array.from(new Set(logs.map((x) => x.currency)));
+    modalRoot().innerHTML = `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal-panel" data-stop-propagation="1" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <h2 class="modal-title">Lịch sử các lần đổi tiền (${logs.length})</h2>
+            <button type="button" class="icon-btn" data-action="close-modal">${icon("i-x")}</button>
+          </div>
+          <div class="modal-body">
+            <form data-action="add-exchange-log-form" style="margin-bottom:10px;">
+              <div class="grid-3" style="gap:6px;">
+                <div class="field"><label>Số ngoại tệ nhận</label><input type="number" step="any" name="foreign" class="input input-sm num" placeholder="VD: 1000" required></div>
+                <div class="field"><label>Loại tiền</label><select name="currency" class="select select-sm">${curs.map((c) => `<option value="${esc(c)}" ${c === pf ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+                <div class="field"><label>Tổng VND đã trả</label><input type="text" inputmode="decimal" name="vnd" class="input input-sm num" placeholder="VD: 4.000.000" required></div>
+              </div>
+              <div class="input-group" style="gap:6px;">
+                <input type="text" name="note" class="input input-sm" placeholder="Ghi chú đợt đổi (VD: Đổi tại VN / Đổi thêm)">
+                <button type="submit" class="btn btn-sm btn-primary">${icon("i-plus", "icon-sm")} Ghi đợt đổi</button>
+              </div>
+            </form>
+            ${usedCurs.length ? `
+              <div class="divider"></div>
+              <div class="fw-700 text-xs muted" style="margin-bottom:6px;">Tỷ giá bình quân</div>
+              ${usedCurs.map((c) => {
+                const av = NK.store.getExchangeAverage(tour, c);
+                return `
+                  <div class="contact-row">
+                    <div class="text-sm"><strong>1 ${esc(c)} = ${fmtNum(av.avgRate)} ₫</strong> <span class="text-xs muted">(${fmtMoney(av.totalForeign, c)} ↔ ${fmtMoney(av.totalVnd, "VND")})</span></div>
+                    <button type="button" class="btn btn-xs btn-primary" data-action="apply-avg-rate" data-cur="${esc(c)}" data-rate="${av.avgRate}">Áp cho tour</button>
+                  </div>
+                `;
+              }).join("")}
+            ` : ""}
+            ${logs.length ? `
+              <div class="divider"></div>
+              ${logs.map((l) => {
+                const r = Number(l.foreign) > 0 ? Math.round((Number(l.vnd) / Number(l.foreign)) * 100) / 100 : 0;
+                return `
+                  <div class="contact-row">
+                    <div class="text-xs"><strong>${fmtMoney(l.foreign, l.currency)}</strong> = ${fmtMoney(l.vnd, "VND")} <span class="muted">(@${fmtNum(r)})${l.note ? ` · ${esc(l.note)}` : ""}</span></div>
+                    <button type="button" class="btn btn-xs btn-ghost muted" data-action="delete-exchange-log" data-id="${esc(l.id)}">×</button>
+                  </div>
+                `;
+              }).join("")}
+            ` : `<p class="text-xs muted" style="margin:0;">Chưa ghi đợt đổi tiền nào.</p>`}
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm" data-action="close-modal">Đóng</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   NK.modals = {
     closeModal,
     closeAllModals,
@@ -2248,6 +2493,7 @@
     openQuickNoteModal,
     openTimerModal,
     openGlobalSearchModal,
+    renderGlobalSearchResults,
     openAddOptionModal,
     openEditExpenseModal,
     openCurrencyModal,
@@ -2262,6 +2508,8 @@
     openSignboardModal,
     openFullscreenSignboard,
     openPickPlaceModal,
-    openCompactItineraryModal
+    openCompactItineraryModal,
+    openSplitCalcModal,
+    openExchangeLogModal
   };
 })(window);

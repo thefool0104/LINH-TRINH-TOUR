@@ -512,6 +512,7 @@
       endDate: (opts && opts.endDate) || "",
       durationText: (opts && opts.durationText) || `${days.length} ngày`,
       tzOffset: (opts && opts.tzOffset !== undefined && opts.tzOffset !== null && opts.tzOffset !== "") ? Number(opts.tzOffset) : "",
+      visaType: (opts && opts.visaType) || "",
       activeDayIndex: 0,
       days,
       originalDays: h.cloneDeep(days).map((d) => ({
